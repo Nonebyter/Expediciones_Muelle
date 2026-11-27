@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101a19">
+  <title>Expediciones Muelle</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">EM</span>
+      <div>
+        <strong>Expediciones Muelle</strong>
+        <span id="connectionStatus" class="connection-status">Iniciando...</span>
+      </div>
+    </div>
+    <div class="header-tools">
+      <label class="date-control" for="fechaOperativa">
+        <span>Fecha operativa</span>
+        <input id="fechaOperativa" type="date">
+      </label>
+      <button id="installButton" class="install-button" type="button" hidden>Instalar</button>
+    </div>
+  </header>
+
+  <nav class="view-switcher" aria-label="Seleccionar vista">
+    <button class="view-button active" type="button" data-view="filtro">Filtro · Muelle</button>
+    <button class="view-button" type="button" data-view="expediciones">Expediciones · Oficina</button>
+  </nav>
+
+  <main>
+    <section id="filtroView" class="view active" aria-labelledby="filtroTitle">
+      <h1 id="filtroTitle" class="sr-only">Vista de Filtro</h1>
+      <div class="transport-strip">
+        <label class="transport-picker" for="transportSelect">
+          <span>Transporte activo</span>
+          <select id="transportSelect"></select>
+        </label>
+        <button id="createVolatileButton" class="secondary-button" type="button">+ Crear orden de carga</button>
+      </div>
+
+      <form id="captureForm" class="capture-card">
+        <div class="form-heading">
+          <div>
+            <span class="eyebrow">Nueva mercancía</span>
+            <h2 id="activeTransportTitle">Seleccione un transporte</h2>
+          </div>
+          <span id="activeTransportKind" class="transport-kind"></span>
+        </div>
+
+        <label class="client-field" for="clienteInput">
+          <span>Cliente</span>
+          <input id="clienteInput" list="clientesSugeridos" autocomplete="off" placeholder="Nombre del cliente">
+          <datalist id="clientesSugeridos"></datalist>
+        </label>
+
+        <div id="quantityControls" class="quantity-grid"></div>
+
+        <button id="saveButton" class="save-button" type="submit" disabled>
+          Guardar mercancía
+        </button>
+      </form>
+
+      <section class="summary-card">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">Resumen en vivo</span>
+            <h2 id="filtroSummaryTitle">Carga seleccionada</h2>
+          </div>
+        </div>
+        <div id="filtroRows" class="rows-list"></div>
+      </section>
+    </section>
+
+    <section id="expedicionesView" class="view" aria-labelledby="expedicionesTitle">
+      <h1 id="expedicionesTitle" class="sr-only">Vista de Expediciones</h1>
+      <label class="transport-picker office-transport-picker" for="officeTransportSelect">
+        <span>Frecuencia / transporte</span>
+        <select id="officeTransportSelect"></select>
+      </label>
+      <div id="expedicionesBlocks" class="transport-blocks"></div>
+    </section>
+  </main>
+
+  <div id="moveDialog" class="dialog-backdrop" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="moveDialogTitle">
+      <h2 id="moveDialogTitle">Mover carga</h2>
+      <p id="moveDialogClient"></p>
+      <label for="moveDestination">Nuevo transporte</label>
+      <select id="moveDestination"></select>
+      <div class="dialog-actions">
+        <button id="cancelMoveButton" class="secondary-button" type="button">Cancelar</button>
+        <button id="confirmMoveButton" class="primary-button" type="button">Mover</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="deleteDialog" class="dialog-backdrop" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="deleteDialogTitle" aria-describedby="deleteDialogMessage">
+      <span class="eyebrow">Confirmación</span>
+      <h2 id="deleteDialogTitle">¿Eliminar este registro?</h2>
+      <p id="deleteDialogMessage"></p>
+      <p class="dialog-warning">Esta acción no se puede deshacer.</p>
+      <div class="dialog-actions">
+        <button id="cancelDeleteButton" class="secondary-button" type="button">Cancelar</button>
+        <button id="confirmDeleteButton" class="danger-button" type="button">Eliminar registro</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="editDialog" class="dialog-backdrop" hidden>
+    <form id="editForm" class="dialog edit-dialog" role="dialog" aria-modal="true" aria-labelledby="editDialogTitle">
+      <span class="eyebrow">Corregir apunte</span>
+      <h2 id="editDialogTitle">Editar mercancía</h2>
+      <label class="edit-client-field" for="editClient">Cliente</label>
+      <input id="editClient" type="text" autocomplete="off" required>
+      <div class="edit-quantity-grid">
+        <label for="editPales">Palés<input id="editPales" type="number" min="0" step="1" inputmode="numeric" required></label>
+        <label for="editBultos">Bultos<input id="editBultos" type="number" min="0" step="1" inputmode="numeric" required></label>
+        <label for="editCajas">Cajas<input id="editCajas" type="number" min="0" step="1" inputmode="numeric" required></label>
+      </div>
+      <p class="dialog-help">Si el cliente corregido ya está en este transporte, las cantidades se sumarán en su registro.</p>
+      <div class="dialog-actions">
+        <button id="cancelEditButton" class="secondary-button" type="button">Cancelar</button>
+        <button class="primary-button" type="submit">Guardar cambios</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script defer src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script defer src="/__/firebase/13.4.0/firebase-firestore-compat.js"></script>
+  <script defer src="/__/firebase/init.js"></script>
+  <script defer src="/js/config.js"></script>
+  <script defer src="/js/store.js"></script>
+  <script defer src="/js/ui-filtro.js"></script>
+  <script defer src="/js/ui-expediciones.js"></script>
+  <script defer src="/js/app.js"></script>
+</body>
+</html>

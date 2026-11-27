@@ -1,5 +1,9 @@
-"dependencies": {
-  "react": "^17.0.2",
-  "react-dom": "^17.0.2",
-  "react-scripts": "4.0.3"
+{
+"name": "expediciones-muelle",
+"version": "1.0.0",
+"private": true,
+"scripts": {
+  "start": "npx serve public",
+  "firebase:deploy": "npx firebase-tools deploy --only hosting"
+}
 }
