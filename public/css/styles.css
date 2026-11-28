@@ -385,3 +385,57 @@ button:not(:disabled):active { transform: scale(.98); }
     transition-duration: .01ms !important;
   }
 }
+
+.auth-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(52, 127, 105, .2), transparent 55%),
+    #101716;
+}
+.auth-gate[hidden], #appShell[hidden] { display: none; }
+.auth-card {
+  display: grid;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 26px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(145deg, #1b2724, #17211f);
+  box-shadow: 0 24px 70px #0007;
+  animation: card-enter .38s cubic-bezier(.2,.8,.2,1) both;
+}
+.auth-brand-mark { margin-bottom: 4px; }
+.auth-card h1 { margin: 0; font-size: 24px; }
+.auth-card p { margin: 0 0 5px; color: var(--muted); line-height: 1.5; }
+.auth-card label { margin-top: 5px; font-size: 13px; font-weight: 800; }
+.auth-card input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #111a18;
+  color: var(--ink);
+}
+.auth-card input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.auth-submit { width: 100%; margin-top: 6px; }
+.auth-card small { color: var(--muted); text-align: center; }
+.auth-error {
+  padding: 10px 12px;
+  border: 1px solid #70413e;
+  border-radius: 9px;
+  background: #302221;
+  color: #ffaaa3 !important;
+  font-size: 13px;
+}
+.auth-error[hidden] { display: none; }
+
+@media (max-width: 760px) {
+  .auth-card { padding: 20px; }
+  #signOutButton { min-height: 36px; padding: 5px 8px; font-size: 11px; }
+}

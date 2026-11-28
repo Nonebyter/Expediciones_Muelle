@@ -9,6 +9,8 @@
   let deletingRow = null;
   let editingRow = null;
   let deferredInstallPrompt = null;
+  let authExpiryTimer = null;
+  let workspaceInitialized = false;
 
   function getState() {
     return state;
@@ -20,6 +22,18 @@
     toast.classList.add("show");
     clearTimeout(showToast.timer);
     showToast.timer = setTimeout(() => toast.classList.remove("show"), 2800);
+  }
+
+  function setAuthError(message) {
+    const error = document.querySelector("#authError");
+    error.textContent = message;
+    error.hidden = !message;
+  }
+
+  function setConnectionStatus(message, online) {
+    const status = document.querySelector("#connectionStatus");
+    status.textContent = message;
+    status.classList.toggle("online", Boolean(online));
   }
 
   function populateMoveDestinations() {
@@ -127,9 +141,11 @@
 
   function subscribeToDate() {
     if (unsubscribe) unsubscribe();
+    setConnectionStatus("Conectando con Firestore...", false);
     unsubscribe = window.AppStore.subscribe(state.fecha, snapshot => {
       state.filas = snapshot.filas;
       state.volatiles = snapshot.volatiles;
+      setConnectionStatus("Sincronizado en tiempo real", true);
       window.UiFiltro.renderTransportSelector();
       window.UiFiltro.renderCapture();
       window.UiFiltro.renderRows();
@@ -138,7 +154,7 @@
     });
   }
 
-  function init() {
+  function initWorkspace() {
     const dateInput = document.querySelector("#fechaOperativa");
     dateInput.value = state.fecha;
     dateInput.addEventListener("change", () => {
@@ -202,10 +218,6 @@
 
     window.UiFiltro.init();
     window.UiExpediciones.init();
-    const status = document.querySelector("#connectionStatus");
-    status.textContent = window.AppConfig.status;
-    status.classList.toggle("online", window.AppConfig.useFirebase);
-    subscribeToDate();
 
     window.addEventListener("beforeinstallprompt", event => {
       event.preventDefault();
@@ -227,12 +239,132 @@
     }
   }
 
+  async function handleAuthState(user) {
+    clearTimeout(authExpiryTimer);
+    if (!user) {
+      if (unsubscribe) unsubscribe();
+      unsubscribe = null;
+      state.filas = [];
+      state.volatiles = [];
+      document.querySelector("#appShell").hidden = true;
+      document.querySelector("#authGate").hidden = false;
+      document.querySelector("#signOutButton").hidden = true;
+      return;
+    }
+
+    try {
+      const email = String(user.email || "").toLowerCase();
+      if (email !== String(window.AppConfig.adminEmail || "").toLowerCase()) {
+        setAuthError("Esta cuenta no está autorizada para acceder.");
+        await window.AppConfig.auth.signOut();
+        return;
+      }
+
+      const token = await user.getIdTokenResult();
+      const authenticatedAt = Number(token.claims.auth_time) * 1000;
+      const remainingSession = authenticatedAt + 6 * 60 * 60 * 1000 - Date.now();
+      if (!Number.isFinite(authenticatedAt) || remainingSession <= 0) {
+        setAuthError("La sesión ha caducado. Inicia sesión de nuevo.");
+        await window.AppConfig.auth.signOut();
+        return;
+      }
+
+      authExpiryTimer = setTimeout(() => {
+        setAuthError("La sesión ha caducado. Inicia sesión de nuevo.");
+        window.AppConfig.auth.signOut().catch(error =>
+          console.error("No se pudo cerrar la sesión caducada:", error)
+        );
+      }, remainingSession);
+
+      setAuthError("");
+      document.querySelector("#authGate").hidden = true;
+      document.querySelector("#appShell").hidden = false;
+      document.querySelector("#signOutButton").hidden = false;
+      if (!workspaceInitialized) {
+        initWorkspace();
+        workspaceInitialized = true;
+      }
+      subscribeToDate();
+    } catch (error) {
+      console.error("No se pudo validar la sesión:", error);
+      setAuthError("No se pudo comprobar la sesión. Comprueba tu conexión e inténtalo de nuevo.");
+      await window.AppConfig.auth.signOut();
+    }
+  }
+
+  function authErrorMessage(error) {
+    if (["auth/invalid-credential", "auth/user-not-found", "auth/wrong-password"].includes(error.code)) {
+      return "Correo o contraseña incorrectos.";
+    }
+    if (error.code === "auth/too-many-requests") {
+      return "Demasiados intentos. Espera un momento y vuelve a probar.";
+    }
+    if (error.code === "auth/network-request-failed") {
+      return "No hay conexión con Firebase. Comprueba Internet e inténtalo de nuevo.";
+    }
+    if (error.code === "auth/operation-not-allowed") {
+      return "Falta habilitar el acceso por correo y contraseña en Firebase Authentication.";
+    }
+    return "No se pudo iniciar sesión. Revisa la configuración de Firebase.";
+  }
+
+  function init() {
+    const auth = window.AppConfig.auth;
+    const loginForm = document.querySelector("#loginForm");
+    const loginButton = document.querySelector("#loginButton");
+
+    if (!auth) {
+      setAuthError("No se pudo conectar con Firebase. Recarga la página o revisa la configuración.");
+      loginButton.disabled = true;
+      return;
+    }
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginButton.disabled = true;
+      loginButton.textContent = "Comprobando...";
+      setAuthError("");
+      try {
+        await auth.signInWithEmailAndPassword(
+          document.querySelector("#loginEmail").value.trim(),
+          document.querySelector("#loginPassword").value
+        );
+        document.querySelector("#loginPassword").value = "";
+      } catch (error) {
+        console.error("Error de inicio de sesión:", error);
+        setAuthError(authErrorMessage(error));
+      } finally {
+        loginButton.disabled = false;
+        loginButton.textContent = "Iniciar sesión";
+      }
+    });
+
+    document.querySelector("#signOutButton").addEventListener("click", async () => {
+      try {
+        await auth.signOut();
+        setAuthError("");
+      } catch (error) {
+        console.error("No se pudo cerrar la sesión:", error);
+        showToast("No se pudo cerrar la sesión");
+      }
+    });
+
+    auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL)
+      .then(() => auth.onAuthStateChanged(handleAuthState))
+      .catch(error => {
+        console.error("No se pudo configurar la sesión:", error);
+        setAuthError("No se pudo iniciar el sistema de acceso de Firebase.");
+        loginButton.disabled = true;
+      });
+  }
+
   window.App = {
     getState,
     showToast,
     openMoveDialog,
     openDeleteDialog,
-    openEditDialog
+    openEditDialog,
+    setConnectionStatus
   };
 
   document.addEventListener("DOMContentLoaded", init);

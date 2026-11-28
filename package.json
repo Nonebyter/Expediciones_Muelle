@@ -4,6 +4,6 @@
 "private": true,
 "scripts": {
   "start": "npx serve public",
-  "firebase:deploy": "npx firebase-tools deploy --only hosting"
+  "firebase:rules": "npx firebase-tools deploy --only firestore:rules"
 }
 }

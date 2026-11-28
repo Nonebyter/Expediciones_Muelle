@@ -17,6 +17,16 @@
   const documentKey = (fecha, transporte, clienteKey) =>
     [fecha, normalize(transporte), clienteKey].map(part => encodeURIComponent(part)).join("__");
 
+  function reportFirestoreError(error, operation) {
+    console.error(`Error de Firestore (${operation}):`, error);
+    if (window.App && typeof window.App.setConnectionStatus === "function") {
+      window.App.setConnectionStatus("Error de sincronización", false);
+    }
+    if (window.App && typeof window.App.showToast === "function") {
+      window.App.showToast("Firebase rechazó o no pudo completar la operación.");
+    }
+  }
+
   function readLocal() {
     try {
       return JSON.parse(localStorage.getItem(DB_KEY)) || { filas: {}, volatiles: {} };
@@ -300,11 +310,11 @@
       const unsubFilas = cargasQuery.onSnapshot(snap => {
         filas = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         emit();
-      }, error => console.error("Error leyendo cargas:", error));
+      }, error => reportFirestoreError(error, "lectura de cargas"));
       const unsubVolatiles = volatilesQuery.onSnapshot(snap => {
         volatiles = snap.docs.map(doc => doc.data());
         emit();
-      }, error => console.error("Error leyendo transportes:", error));
+      }, error => reportFirestoreError(error, "lectura de transportes"));
       unsubscribeFirestore = () => { unsubFilas(); unsubVolatiles(); };
     } else {
       const emit = () => {

@@ -1,0 +1,23 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdminSession() {
+      return request.auth != null
+        && request.auth.token.email == 'test@test.com'
+        && request.time.toMillis() < ((request.auth.token.auth_time + 21600) * 1000);
+    }
+
+    match /cargas/{documentId} {
+      allow read, write: if isAdminSession();
+    }
+
+    match /transportesVolatiles/{documentId} {
+      allow read, write: if isAdminSession();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

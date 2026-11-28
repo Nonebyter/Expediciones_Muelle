@@ -1,10 +1,11 @@
-const CACHE_NAME = "expediciones-muelle-v7";
+const CACHE_NAME = "expediciones-muelle-v10";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
   "/css/styles.css",
   "/js/config.js",
+  "/js/firebase-config.js",
   "/js/store.js",
   "/js/ui-filtro.js",
   "/js/ui-expediciones.js",

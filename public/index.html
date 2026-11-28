@@ -10,6 +10,23 @@
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
+  <section id="authGate" class="auth-gate">
+    <form id="loginForm" class="auth-card">
+      <span class="brand-mark auth-brand-mark" aria-hidden="true">EM</span>
+      <span class="eyebrow">Acceso privado</span>
+      <h1>Expediciones Muelle</h1>
+      <p>Inicia sesión con la cuenta autorizada para consultar y actualizar las cargas.</p>
+      <label for="loginEmail">Correo electrónico</label>
+      <input id="loginEmail" type="email" autocomplete="username" required>
+      <label for="loginPassword">Contraseña</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" required>
+      <p id="authError" class="auth-error" role="alert" hidden></p>
+      <button id="loginButton" class="primary-button auth-submit" type="submit">Iniciar sesión</button>
+      <small>La sesión se cierra automáticamente después de 6 horas.</small>
+    </form>
+  </section>
+
+  <div id="appShell" hidden>
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">EM</span>
@@ -24,6 +41,7 @@
         <input id="fechaOperativa" type="date">
       </label>
       <button id="installButton" class="install-button" type="button" hidden>Instalar</button>
+      <button id="signOutButton" class="install-button" type="button">Cerrar sesión</button>
     </div>
   </header>
 
@@ -132,10 +150,12 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
 
-  <script defer src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
-  <script defer src="/__/firebase/13.4.0/firebase-firestore-compat.js"></script>
-  <script defer src="/__/firebase/init.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script defer src="/js/firebase-config.js"></script>
   <script defer src="/js/config.js"></script>
   <script defer src="/js/store.js"></script>
   <script defer src="/js/ui-filtro.js"></script>
