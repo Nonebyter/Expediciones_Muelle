@@ -16,6 +16,10 @@ service cloud.firestore {
       allow read, write: if isAdminSession();
     }
 
+    match /apuntes/{documentId} {
+      allow read, write: if isAdminSession();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

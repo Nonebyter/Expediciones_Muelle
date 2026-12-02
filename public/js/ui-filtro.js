@@ -7,6 +7,8 @@
     { key: "cajas", label: "Cajas" }
   ];
   const values = { pales: 0, bultos: 0, cajas: 0 };
+  const boxAllocations = new Map();
+  let allocationMode = false;
   let activeTransport = null;
 
   function escapeHtml(value) {
@@ -18,11 +20,11 @@
   function allTransports(state) {
     const habitual = [
       { nombre: "Primera Frecuencia", key: "PRIMERA FRECUENCIA", esVolatil: false },
-      { nombre: "Segunda frecuencia", key: "SEGUNDA FRECUENCIA", esVolatil: false },
+      { nombre: "Segunda Frecuencia", key: "SEGUNDA FRECUENCIA", esVolatil: false },
       { nombre: "Carvajal", key: "CARVAJAL", esVolatil: false }
     ];
     const volatile = (state.volatiles || []).map(item => ({
-      nombre: item.nombre,
+      nombre: window.AppStore.titleCase(item.nombre),
       key: item.nombreKey,
       esVolatil: true
     }));
@@ -48,7 +50,7 @@
         <label for="${item.key}Input">${item.label}</label>
         <div class="stepper">
           <button type="button" data-step="${item.key}" data-delta="1" aria-label="Sumar ${item.label}">+</button>
-          <input id="${item.key}Input" type="number" min="0" inputmode="numeric" value="${values[item.key]}" aria-label="${item.label}">
+          <input id="${item.key}Input" type="number" min="0" step="1" inputmode="numeric" value="${values[item.key]}" aria-label="${item.label}">
           <button type="button" data-step="${item.key}" data-delta="-1" aria-label="Restar ${item.label}">−</button>
         </div>
       </div>
@@ -58,12 +60,90 @@
         const key = button.dataset.step;
         values[key] = Math.max(0, (Number(values[key]) || 0) + Number(button.dataset.delta));
         document.querySelector(`#${key}Input`).value = values[key];
+        if (key !== "cajas") renderPresentationBreakdown();
         validateForm();
       });
     });
     quantities.forEach(item => {
       document.querySelector(`#${item.key}Input`).addEventListener("input", event => {
         values[item.key] = Math.max(0, Number(event.target.value) || 0);
+        if (item.key !== "cajas") renderPresentationBreakdown();
+        validateForm();
+      });
+    });
+  }
+
+  function getPresentations() {
+    const presentations = [];
+    for (let numero = 1; numero <= values.pales; numero++) {
+      presentations.push({ tipo: "pale", numero, cajas: boxAllocations.get(`pale-${numero}`) || 0 });
+    }
+    for (let numero = 1; numero <= values.bultos; numero++) {
+      presentations.push({ tipo: "bulto", numero, cajas: boxAllocations.get(`bulto-${numero}`) || 0 });
+    }
+    return presentations;
+  }
+
+  function renderPresentationBreakdown() {
+    const presentations = getPresentations();
+    const breakdown = document.querySelector("#presentationBreakdown");
+    const cajasInput = document.querySelector("#cajasInput");
+    const cajaButtons = document.querySelectorAll('[data-step="cajas"]');
+    const shouldAllocate = presentations.length > 1;
+    const activeKeys = new Set(presentations.map(item => `${item.tipo}-${item.numero}`));
+    [...boxAllocations.keys()].forEach(key => {
+      if (!activeKeys.has(key)) boxAllocations.delete(key);
+    });
+
+    if (shouldAllocate && !allocationMode && values.cajas > 0) {
+      const first = presentations[0];
+      boxAllocations.set(`${first.tipo}-${first.numero}`, values.cajas);
+    }
+    allocationMode = shouldAllocate;
+    cajaButtons.forEach(button => { button.disabled = shouldAllocate; });
+    cajasInput.readOnly = shouldAllocate;
+
+    if (!shouldAllocate) {
+      if (presentations.length === 1) {
+        const only = presentations[0];
+        const allocated = boxAllocations.get(`${only.tipo}-${only.numero}`);
+        if (allocated !== undefined) values.cajas = allocated;
+      }
+      cajasInput.value = values.cajas;
+      breakdown.hidden = true;
+      breakdown.innerHTML = "";
+      return;
+    }
+
+    values.cajas = presentations.reduce((total, item) =>
+      total + (boxAllocations.get(`${item.tipo}-${item.numero}`) || 0), 0);
+    cajasInput.value = values.cajas;
+    breakdown.hidden = false;
+    breakdown.innerHTML = `
+      <div class="presentation-heading">
+        <strong>Cajas por presentación</strong>
+        <span>Total: <b id="presentationBoxesTotal">${values.cajas}</b> cajas</span>
+      </div>
+      <div class="presentation-grid">
+        ${presentations.map(item => {
+          const key = `${item.tipo}-${item.numero}`;
+          const label = `${item.tipo === "bulto" ? "Bulto" : "Palé"} ${item.numero}`;
+          return `<label class="presentation-input" for="boxes-${key}">
+            <span>${label}</span>
+            <input id="boxes-${key}" type="number" min="0" step="1" inputmode="numeric"
+              data-presentation-boxes="${key}" value="${boxAllocations.get(key) || 0}">
+          </label>`;
+        }).join("")}
+      </div>
+    `;
+    breakdown.querySelectorAll("[data-presentation-boxes]").forEach(input => {
+      input.addEventListener("input", () => {
+        const count = Math.max(0, Math.floor(Number(input.value) || 0));
+        input.value = count;
+        boxAllocations.set(input.dataset.presentationBoxes, count);
+        values.cajas = getPresentations().reduce((total, item) => total + item.cajas, 0);
+        cajasInput.value = values.cajas;
+        breakdown.querySelector("#presentationBoxesTotal").textContent = values.cajas;
         validateForm();
       });
     });
@@ -92,16 +172,18 @@
     document.querySelector("#filtroRows").innerHTML = rows.length ? rows.map(row => `
       <article class="row-card ${row.ratificado ? "ratificado" : "pending"}" data-edit-row-id="${escapeHtml(row.id)}" tabindex="0" title="Doble clic para editar">
         <div class="row-client">
-          <strong>${escapeHtml(row.cliente)}</strong>
-          <small>${row.origenMovimiento ? `Movido desde ${escapeHtml(row.origenMovimiento)}` : (row.ratificado ? "Ratificado" : "Pendiente")}</small>
+          <strong>${escapeHtml(window.AppStore.titleCase(row.cliente))}</strong>
+          <small>${row.origenMovimiento ? `Movido desde ${escapeHtml(window.AppStore.titleCase(row.origenMovimiento))}` : (row.ratificado ? "Ratificado" : "Pendiente")}</small>
         </div>
         <div class="metric"><span>Palés</span><strong>${row.pales || 0}</strong></div>
         <div class="metric"><span>Bultos</span><strong>${row.bultos || 0}</strong></div>
         <div class="metric"><span>Cajas</span><strong>${row.cajas || 0}</strong></div>
         <div class="row-actions">
-          <button type="button" data-move-id="${escapeHtml(row.id)}">Mover</button>
-          <button type="button" class="delete-button" data-delete-id="${escapeHtml(row.id)}">Eliminar</button>
+          ${window.UiHistory.button("history", "Ver histórico", `data-history-toggle="${escapeHtml(row.id)}"`, "history-toggle")}
+          ${window.UiHistory.button("move", "Mover carga", `data-move-id="${escapeHtml(row.id)}"`, "move-button")}
+          ${window.UiHistory.button("delete", "Eliminar carga", `data-delete-id="${escapeHtml(row.id)}"`, "delete-button")}
         </div>
+        <div class="history-panel" data-history-panel="${escapeHtml(row.id)}" hidden></div>
       </article>
     `).join("") : '<div class="empty-state">No hay mercancía apuntada en este transporte.</div>';
     document.querySelectorAll("[data-move-id]").forEach(button => {
@@ -132,11 +214,12 @@
         window.App.openDeleteDialog(row);
       });
     });
+    window.UiHistory.bind(document.querySelector("#filtroRows"), rows);
   }
 
   function renderSuggestions() {
     const state = window.App.getState();
-    const unique = [...new Set(state.filas.map(row => row.cliente))]
+    const unique = [...new Set(state.filas.map(row => window.AppStore.titleCase(row.cliente)))]
       .sort((a, b) => a.localeCompare(b, "es"));
     document.querySelector("#clientesSugeridos").innerHTML =
       unique.map(cliente => `<option value="${escapeHtml(cliente)}"></option>`).join("");
@@ -148,18 +231,31 @@
     const clienteInput = document.querySelector("#clienteInput");
     const cliente = clienteInput.value.trim();
     if (!activeTransport || !cliente || !quantities.some(item => values[item.key] > 0)) return;
+    const presentations = getPresentations();
+    const savedPresentations = presentations.length > 1
+      ? presentations.map(item => ({
+        ...item,
+        cajas: boxAllocations.get(`${item.tipo}-${item.numero}`) || 0
+      }))
+      : presentations.length === 1
+        ? [{ ...presentations[0], cajas: values.cajas }]
+        : [];
     try {
       await window.AppStore.saveRecord({
         fechaOperativa: window.App.getState().fecha,
         transporte: activeTransport.nombre,
         esVolatil: activeTransport.esVolatil,
         cliente,
-        ...values
+        ...values,
+        presentaciones: savedPresentations
       });
       window.App.showToast("Mercancía guardada correctamente");
       clienteInput.value = "";
       quantities.forEach(item => { values[item.key] = 0; });
+      boxAllocations.clear();
+      allocationMode = false;
       renderQuantityControls();
+      renderPresentationBreakdown();
       validateForm();
     } catch (error) {
       window.App.showToast(error.message || "No se pudo guardar");
@@ -168,6 +264,7 @@
 
   function init() {
     renderQuantityControls();
+    renderPresentationBreakdown();
     document.querySelector("#transportSelect").addEventListener("change", event => {
       const state = window.App.getState();
       activeTransport = allTransports(state).find(item => item.key === event.target.value) || null;
@@ -175,6 +272,10 @@
       renderRows();
     });
     document.querySelector("#clienteInput").addEventListener("input", validateForm);
+    document.querySelector("#clienteInput").addEventListener("blur", event => {
+      event.target.value = window.AppStore.titleCase(event.target.value);
+      validateForm();
+    });
     document.querySelector("#captureForm").addEventListener("submit", save);
   }
 

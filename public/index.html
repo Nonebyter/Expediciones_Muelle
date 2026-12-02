@@ -77,6 +77,7 @@
         </label>
 
         <div id="quantityControls" class="quantity-grid"></div>
+        <div id="presentationBreakdown" class="presentation-breakdown" hidden></div>
 
         <button id="saveButton" class="save-button" type="submit" disabled>
           Guardar mercancía
@@ -100,6 +101,7 @@
         <span>Frecuencia / transporte</span>
         <select id="officeTransportSelect"></select>
       </label>
+      <p class="office-swipe-hint">En móvil, desliza una fila a la izquierda para marcar el correo como enviado; a la derecha para revertirlo.</p>
       <div id="expedicionesBlocks" class="transport-blocks"></div>
     </section>
   </main>
@@ -113,6 +115,20 @@
       <div class="dialog-actions">
         <button id="cancelMoveButton" class="secondary-button" type="button">Cancelar</button>
         <button id="confirmMoveButton" class="primary-button" type="button">Mover</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="officeDetailDialog" class="dialog-backdrop" hidden>
+    <div class="dialog office-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="officeDetailTitle">
+      <span class="eyebrow">Histórico de apuntes</span>
+      <h2 id="officeDetailTitle"></h2>
+      <p id="officeDetailTransport"></p>
+      <div id="officeDetailHistory" class="history-panel office-detail-history"></div>
+      <div class="dialog-actions">
+        <button id="closeOfficeDetailButton" class="secondary-button" type="button">Cerrar</button>
+        <button id="officeDetailEditButton" class="secondary-button" type="button">Editar</button>
+        <button id="officeDetailMoveButton" class="primary-button" type="button">Mover</button>
       </div>
     </div>
   </div>
@@ -158,6 +174,7 @@
   <script defer src="/js/firebase-config.js"></script>
   <script defer src="/js/config.js"></script>
   <script defer src="/js/store.js"></script>
+  <script defer src="/js/ui-history.js"></script>
   <script defer src="/js/ui-filtro.js"></script>
   <script defer src="/js/ui-expediciones.js"></script>
   <script defer src="/js/app.js"></script>

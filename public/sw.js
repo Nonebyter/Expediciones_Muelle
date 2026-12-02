@@ -1,4 +1,4 @@
-const CACHE_NAME = "expediciones-muelle-v10";
+const CACHE_NAME = "expediciones-muelle-v17";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -7,6 +7,7 @@ const CORE_ASSETS = [
   "/js/config.js",
   "/js/firebase-config.js",
   "/js/store.js",
+  "/js/ui-history.js",
   "/js/ui-filtro.js",
   "/js/ui-expediciones.js",
   "/js/app.js",

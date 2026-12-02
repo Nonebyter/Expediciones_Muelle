@@ -6,6 +6,7 @@
   const state = { fecha: localToday, filas: [], volatiles: [], view: "filtro" };
   let unsubscribe = null;
   let movingRow = null;
+  let officeDetailRow = null;
   let deletingRow = null;
   let editingRow = null;
   let deferredInstallPrompt = null;
@@ -38,23 +39,54 @@
 
   function populateMoveDestinations() {
     const habitual = ["Primera Frecuencia", "Segunda frecuencia", "Carvajal"];
-    const volatile = state.volatiles.map(item => item.nombre);
+    const volatile = state.volatiles.map(item => window.AppStore.titleCase(item.nombre));
     const usedVolatile = [...new Set(
-      state.filas.filter(row => row.esVolatil).map(row => row.transporte)
+      state.filas.filter(row => row.esVolatil).map(row => window.AppStore.titleCase(row.transporte))
     )];
     const destinations = [...new Set([...habitual, ...volatile, ...usedVolatile])]
       .filter(nombre => movingRow ? nombre !== movingRow.transporte : true);
-    document.querySelector("#moveDestination").innerHTML =
-      destinations.map(nombre => `<option value="${nombre}">${nombre}</option>`).join("");
+    const selector = document.querySelector("#moveDestination");
+    selector.replaceChildren(...destinations.map(nombre => {
+      const option = document.createElement("option");
+      option.value = nombre;
+      option.textContent = nombre;
+      return option;
+    }));
   }
 
   function openMoveDialog(row) {
     if (!row) return;
     movingRow = row;
     document.querySelector("#moveDialogClient").textContent =
-      `Cliente: ${row.cliente} · ${row.pales || 0} palés, ${row.bultos || 0} bultos, ${row.cajas || 0} cajas`;
+      `Cliente: ${window.AppStore.titleCase(row.cliente)} · ${row.pales || 0} palés, ${row.bultos || 0} bultos, ${row.cajas || 0} cajas`;
     populateMoveDestinations();
     document.querySelector("#moveDialog").hidden = false;
+  }
+
+  function openOfficeDetailDialog(row) {
+    if (!row) return;
+    officeDetailRow = row;
+    document.querySelector("#officeDetailTitle").textContent = window.AppStore.titleCase(row.cliente);
+    document.querySelector("#officeDetailTransport").textContent = window.AppStore.titleCase(row.transporte);
+    document.querySelector("#officeDetailDialog").hidden = false;
+    window.UiHistory.showHistory(document.querySelector("#officeDetailHistory"), row);
+  }
+
+  function closeOfficeDetailDialog() {
+    document.querySelector("#officeDetailDialog").hidden = true;
+    officeDetailRow = null;
+  }
+
+  function editOfficeDetail() {
+    const row = officeDetailRow;
+    closeOfficeDetailDialog();
+    openEditDialog(row);
+  }
+
+  function moveOfficeDetail() {
+    const row = officeDetailRow;
+    closeOfficeDetailDialog();
+    openMoveDialog(row);
   }
 
   function openDeleteDialog(row) {
@@ -69,7 +101,7 @@
   function openEditDialog(row) {
     if (!row) return;
     editingRow = row;
-    document.querySelector("#editClient").value = row.cliente || "";
+    document.querySelector("#editClient").value = window.AppStore.titleCase(row.cliente || "");
     document.querySelector("#editPales").value = row.pales || 0;
     document.querySelector("#editBultos").value = row.bultos || 0;
     document.querySelector("#editCajas").value = row.cajas || 0;
@@ -172,12 +204,21 @@
       movingRow = null;
     });
     document.querySelector("#confirmMoveButton").addEventListener("click", confirmMove);
+    document.querySelector("#closeOfficeDetailButton").addEventListener("click", closeOfficeDetailDialog);
+    document.querySelector("#officeDetailEditButton").addEventListener("click", editOfficeDetail);
+    document.querySelector("#officeDetailMoveButton").addEventListener("click", moveOfficeDetail);
+    document.querySelector("#officeDetailDialog").addEventListener("click", event => {
+      if (event.target.id === "officeDetailDialog") closeOfficeDetailDialog();
+    });
     document.querySelector("#cancelDeleteButton").addEventListener("click", () => {
       document.querySelector("#deleteDialog").hidden = true;
       deletingRow = null;
     });
     document.querySelector("#confirmDeleteButton").addEventListener("click", confirmDelete);
     document.querySelector("#editForm").addEventListener("submit", saveEdit);
+    document.querySelector("#editClient").addEventListener("blur", event => {
+      event.target.value = window.AppStore.titleCase(event.target.value);
+    });
     document.querySelector("#cancelEditButton").addEventListener("click", () => {
       document.querySelector("#editDialog").hidden = true;
       editingRow = null;
@@ -198,6 +239,7 @@
         document.querySelector("#moveDialog").hidden = true;
         movingRow = null;
       }
+      if (!document.querySelector("#officeDetailDialog").hidden) closeOfficeDetailDialog();
       if (!document.querySelector("#editDialog").hidden) {
         document.querySelector("#editDialog").hidden = true;
         editingRow = null;
@@ -362,6 +404,7 @@
     getState,
     showToast,
     openMoveDialog,
+    openOfficeDetailDialog,
     openDeleteDialog,
     openEditDialog,
     setConnectionStatus

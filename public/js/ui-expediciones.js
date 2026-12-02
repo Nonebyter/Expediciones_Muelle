@@ -2,6 +2,9 @@
   "use strict";
 
   let selectedTransportKey = null;
+  const ratificationQueue = new Map();
+  const emailQueue = new Map();
+  const swipeThreshold = 48;
 
   function escapeHtml(value) {
     const element = document.createElement("span");
@@ -12,24 +15,193 @@
   function allTransports(state) {
     const habitual = [
       { nombre: "Primera Frecuencia", key: "PRIMERA FRECUENCIA" },
-      { nombre: "Segunda frecuencia", key: "SEGUNDA FRECUENCIA" },
+      { nombre: "Segunda Frecuencia", key: "SEGUNDA FRECUENCIA" },
       { nombre: "Carvajal", key: "CARVAJAL" }
     ];
     const volatile = (state.volatiles || []).map(item => ({
-      nombre: item.nombre,
+      nombre: window.AppStore.titleCase(item.nombre),
       key: item.nombreKey
     }));
     const usedVolatile = [...new Map(
       state.filas
         .filter(row => row.esVolatil)
         .map(row => [window.AppStore.normalize(row.transporte), {
-          nombre: row.transporte,
+          nombre: window.AppStore.titleCase(row.transporte),
           key: window.AppStore.normalize(row.transporte)
         }])
     ).values()];
     return [...habitual, ...volatile, ...usedVolatile.filter(
       item => !volatile.some(existing => existing.key === item.key)
     )];
+  }
+
+  function displayRows(rows) {
+    return rows.map(row => {
+      const ratification = ratificationQueue.get(row.id);
+      const email = emailQueue.get(row.id);
+      if (!ratification && !email) return row;
+      return {
+        ...row,
+        ...(ratification ? { ratificado: ratification.desired } : {}),
+        ...(email ? { emailEnviado: email.desired } : {})
+      };
+    });
+  }
+
+  async function flushBooleanQueue(rowId, field, queue, save, messages) {
+    const operation = queue.get(rowId);
+    if (!operation || operation.running) return;
+    operation.running = true;
+    try {
+      while (operation.confirmed !== operation.desired) {
+        const desired = operation.desired;
+        const row = window.App.getState().filas.find(item => item.id === rowId);
+        if (!row) throw new Error("Este registro ya no existe.");
+        await save(row, desired);
+        operation.confirmed = desired;
+      }
+      const current = window.App.getState().filas.find(item => item.id === rowId);
+      if (current) current[field] = operation.confirmed;
+      if (queue.get(rowId) === operation) queue.delete(rowId);
+      render();
+      window.App.showToast(operation.confirmed ? messages.enabled : messages.disabled);
+    } catch (error) {
+      operation.desired = operation.confirmed;
+      const current = window.App.getState().filas.find(item => item.id === rowId);
+      if (current) current[field] = operation.confirmed;
+      if (queue.get(rowId) === operation) queue.delete(rowId);
+      render();
+      window.App.showToast(error.message || messages.error);
+    }
+  }
+
+  function queueBooleanChange(row, field, queue, save, messages) {
+    const current = window.App.getState().filas.find(item => item.id === row.id);
+    if (!current) return;
+    let operation = queue.get(row.id);
+    if (operation) {
+      operation.desired = !operation.desired;
+    } else {
+      operation = {
+        confirmed: Boolean(current[field]),
+        desired: !Boolean(current[field]),
+        running: false
+      };
+      queue.set(row.id, operation);
+    }
+    current[field] = operation.desired;
+    render();
+    flushBooleanQueue(row.id, field, queue, save, messages);
+  }
+
+  function addSwipeToSend(card, row) {
+    let gesture = null;
+    let returnTimer = null;
+    let transitionHandler = null;
+
+    function updateSwipePosition(deltaX) {
+      const offset = Math.max(-120, Math.min(120, deltaX));
+      const isSent = Boolean(window.App.getState().filas.find(item => item.id === row.id)?.emailEnviado);
+      card.style.transform = `translateX(${offset}px)`;
+      card.classList.toggle("swipe-mark-preview", offset < 0 && !isSent);
+      card.classList.toggle("swipe-clear-preview", offset > 0 && isSent);
+    }
+
+    function finishGesture(commit) {
+      if (!gesture || !gesture.horizontal) {
+        gesture = null;
+        return;
+      }
+
+      const completedGesture = gesture;
+      gesture = null;
+      const deltaX = completedGesture.lastX - completedGesture.startX;
+      const current = window.App.getState().filas.find(item => item.id === row.id);
+      const desired = commit && Math.abs(deltaX) >= swipeThreshold && current
+        ? deltaX < 0
+        : null;
+      const shouldUpdate = desired !== null && current.emailEnviado !== desired;
+
+      card.classList.remove("is-swiping", "swipe-mark-preview", "swipe-clear-preview");
+      card.classList.add("swipe-returning");
+      card.style.transform = "translateX(0px)";
+
+      let completed = false;
+      const completeReturn = () => {
+        if (completed) return;
+        completed = true;
+        window.clearTimeout(returnTimer);
+        card.removeEventListener("transitionend", transitionHandler);
+        card.classList.remove("swipe-returning");
+        card.style.transform = "";
+        if (!shouldUpdate) return;
+
+        const latest = window.App.getState().filas.find(item => item.id === row.id);
+        if (!latest || latest.emailEnviado === desired) return;
+        queueBooleanChange(
+          latest,
+          "emailEnviado",
+          emailQueue,
+          window.AppStore.setEmailEnviado,
+          { enabled: "Correo marcado como enviado", disabled: "Marcado como pendiente", error: "No se pudo actualizar el envío" }
+        );
+      };
+
+      transitionHandler = event => {
+        if (event.target === card && event.propertyName === "transform") completeReturn();
+      };
+      card.addEventListener("transitionend", transitionHandler);
+      returnTimer = window.setTimeout(completeReturn, 240);
+    }
+
+    card.addEventListener("pointerdown", event => {
+      if (
+        event.pointerType !== "touch" ||
+        card.classList.contains("swipe-returning") ||
+        event.target.closest("button")
+      ) return;
+      gesture = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        horizontal: false
+      };
+      if (card.setPointerCapture) card.setPointerCapture(event.pointerId);
+    });
+    card.addEventListener("pointermove", event => {
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      const deltaX = event.clientX - gesture.startX;
+      const deltaY = event.clientY - gesture.startY;
+      if (!gesture.horizontal) {
+        if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
+        if (Math.abs(deltaX) <= Math.abs(deltaY)) {
+          gesture = null;
+          return;
+        }
+        gesture.horizontal = true;
+        card.classList.add("is-swiping");
+      }
+      gesture.lastX = event.clientX;
+      updateSwipePosition(deltaX);
+    });
+    card.addEventListener("pointerup", event => {
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      const deltaX = event.clientX - gesture.startX;
+      const deltaY = event.clientY - gesture.startY;
+      if (!gesture.horizontal && Math.abs(deltaX) >= 8 && Math.abs(deltaX) > Math.abs(deltaY)) {
+        gesture.horizontal = true;
+        card.classList.add("is-swiping");
+      }
+      if (gesture.horizontal) {
+        gesture.lastX = event.clientX;
+        updateSwipePosition(deltaX);
+      }
+      finishGesture(true);
+    });
+    card.addEventListener("pointercancel", event => {
+      if (gesture && event.pointerId === gesture.pointerId) finishGesture(false);
+    });
   }
 
   function render() {
@@ -45,9 +217,9 @@
     selector.value = selectedTransportKey;
     const selectedTransport = transports.find(item => item.key === selectedTransportKey);
     const container = document.querySelector("#expedicionesBlocks");
-    const rows = state.filas
+    const rows = displayRows(state.filas
       .filter(row => window.AppStore.normalize(row.transporte) === selectedTransport.key)
-      .sort((a, b) => a.cliente.localeCompare(b.cliente, "es"));
+      .sort((a, b) => a.cliente.localeCompare(b.cliente, "es")));
     const totals = rows.reduce((sum, row) => ({
       pales: sum.pales + (row.pales || 0),
       bultos: sum.bultos + (row.bultos || 0),
@@ -68,62 +240,86 @@
           </div>
           <div class="block-rows">
             ${rows.length ? rows.map(row => `
-              <article class="row-card ${row.ratificado ? "ratificado" : "pending"}" data-edit-row-id="${escapeHtml(row.id)}" tabindex="0" title="Doble clic para editar">
+              <article class="row-card ${row.ratificado ? "ratificado" : "pending"} ${row.emailEnviado ? "email-sent" : ""}" data-office-row="${escapeHtml(row.id)}" data-edit-row-id="${escapeHtml(row.id)}" tabindex="0" title="Doble clic para ver histórico y acciones">
                 <div class="row-client">
-                  <strong>${escapeHtml(row.cliente)}</strong>
-                  <small>${row.origenMovimiento ? `Movido desde ${escapeHtml(row.origenMovimiento)}` : (row.ratificado ? "Ratificado" : "Pendiente de ratificar")}</small>
+                  <strong>${escapeHtml(window.AppStore.titleCase(row.cliente))}</strong>
+                  <small>${row.origenMovimiento ? `Movido desde ${escapeHtml(window.AppStore.titleCase(row.origenMovimiento))}` : (row.ratificado ? "Ratificado" : "Pendiente de ratificar")}</small>
                 </div>
                 <div class="metric"><span>Palés</span><strong>${row.pales || 0}</strong></div>
                 <div class="metric"><span>Bultos</span><strong>${row.bultos || 0}</strong></div>
                 <div class="metric"><span>Cajas</span><strong>${row.cajas || 0}</strong></div>
                 <div class="row-actions">
-                  <button type="button" data-exp-move-id="${escapeHtml(row.id)}">Mover</button>
-                  <button type="button" class="status-button ${row.ratificado ? "ratificado" : ""}" data-ratify-id="${escapeHtml(row.id)}">
+                  ${window.UiHistory.button("history", "Ver histórico", `data-history-toggle="${escapeHtml(row.id)}"`, "history-toggle")}
+                  <button type="button" class="email-button ${row.emailEnviado ? "sent" : ""}" aria-label="${row.emailEnviado ? "Marcar correo como pendiente" : "Marcar correo como enviado"}" title="${row.emailEnviado ? "Marcar correo como pendiente" : "Marcar correo como enviado"}" data-email-id="${escapeHtml(row.id)}">
+                    ${window.UiHistory.icons.email}
+                    <span>${row.emailEnviado ? "Enviado" : "Pendiente"}</span>
+                  </button>
+                  <button type="button" class="status-button ${row.ratificado ? "ratificado" : ""}" aria-label="${row.ratificado ? "Retirar ratificación" : "Ratificar carga"}" title="${row.ratificado ? "Retirar ratificación" : "Ratificar carga"}" data-ratify-id="${escapeHtml(row.id)}">
+                    ${window.UiHistory.icons.check}
                     ${row.ratificado ? "Ratificado" : "Pendiente"}
                   </button>
-                  <button type="button" class="delete-button" data-exp-delete-id="${escapeHtml(row.id)}">Eliminar</button>
+                  ${window.UiHistory.button("delete", "Eliminar carga", `data-exp-delete-id="${escapeHtml(row.id)}"`, "delete-button")}
+                  ${window.UiHistory.button("details", "Ver histórico y acciones", `data-office-detail-id="${escapeHtml(row.id)}"`, "details-button")}
                 </div>
+                <div class="history-panel" data-history-panel="${escapeHtml(row.id)}" hidden></div>
               </article>
             `).join("") : '<div class="empty-state">Sin registros en este transporte.</div>'}
           </div>
         </section>
       `;
 
-    container.querySelectorAll("[data-edit-row-id]").forEach(card => {
-      const edit = () => {
+    window.UiHistory.bind(container, rows);
+    container.querySelectorAll("[data-office-row]").forEach(card => {
+      const openDetails = () => {
         const row = state.filas.find(item => item.id === card.dataset.editRowId);
-        window.App.openEditDialog(row);
+        window.App.openOfficeDetailDialog(row);
       };
       card.addEventListener("dblclick", event => {
         if (event.target.closest("button")) return;
-        edit();
+        openDetails();
       });
       card.addEventListener("keydown", event => {
         if (event.target === card && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
-          edit();
+          openDetails();
         }
       });
+      addSwipeToSend(card, rows.find(item => item.id === card.dataset.officeRow));
     });
 
-    document.querySelectorAll("[data-exp-move-id]").forEach(button => {
+    container.querySelectorAll("[data-ratify-id]").forEach(button => {
       button.addEventListener("click", () => {
-        const row = state.filas.find(item => item.id === button.dataset.expMoveId);
-        window.App.openMoveDialog(row);
-      });
-    });
-    document.querySelectorAll("[data-ratify-id]").forEach(button => {
-      button.addEventListener("click", async () => {
         const row = state.filas.find(item => item.id === button.dataset.ratifyId);
-        try {
-          await window.AppStore.toggleRatificacion(row);
-          window.App.showToast(row.ratificado ? "Ratificación retirada" : "Carga ratificada");
-        } catch (error) {
-          window.App.showToast(error.message || "No se pudo actualizar");
-        }
+        if (!row) return;
+        queueBooleanChange(
+          row,
+          "ratificado",
+          ratificationQueue,
+          window.AppStore.setRatificacion,
+          { enabled: "Carga ratificada", disabled: "Ratificación retirada", error: "No se pudo actualizar la ratificación" }
+        );
       });
     });
-    document.querySelectorAll("[data-exp-delete-id]").forEach(button => {
+    container.querySelectorAll("[data-email-id]").forEach(button => {
+      button.addEventListener("click", () => {
+        const row = state.filas.find(item => item.id === button.dataset.emailId);
+        if (!row) return;
+        queueBooleanChange(
+          row,
+          "emailEnviado",
+          emailQueue,
+          window.AppStore.setEmailEnviado,
+          { enabled: "Correo marcado como enviado", disabled: "Marcado como pendiente", error: "No se pudo actualizar el envío" }
+        );
+      });
+    });
+    container.querySelectorAll("[data-office-detail-id]").forEach(button => {
+      button.addEventListener("click", () => {
+        const row = state.filas.find(item => item.id === button.dataset.officeDetailId);
+        window.App.openOfficeDetailDialog(row);
+      });
+    });
+    container.querySelectorAll("[data-exp-delete-id]").forEach(button => {
       button.addEventListener("click", () => {
         const row = state.filas.find(item => item.id === button.dataset.expDeleteId);
         window.App.openDeleteDialog(row);
