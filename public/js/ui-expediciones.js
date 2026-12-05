@@ -2,6 +2,7 @@
   "use strict";
 
   let selectedTransportKey = null;
+  let printing = false;
   const ratificationQueue = new Map();
   const emailQueue = new Map();
   const swipeThreshold = 48;
@@ -327,6 +328,60 @@
     });
   }
 
+  function printSelectedTransport() {
+    if (printing) return;
+    printing = true;
+    try {
+      const state = window.App.getState();
+      const currentTransportKey = state.view === "filtro"
+        ? document.querySelector("#transportSelect").value
+        : selectedTransportKey;
+      const selectedTransport = allTransports(state)
+        .find(item => item.key === currentTransportKey);
+      if (!selectedTransport) throw new Error("No hay ningún transporte seleccionado.");
+
+      const rows = displayRows(state.filas
+        .filter(row => window.AppStore.normalize(row.transporte) === selectedTransport.key)
+        .sort((a, b) => a.cliente.localeCompare(b.cliente, "es")));
+      const report = document.querySelector("#printReport");
+      const [year, month, day] = state.fecha.split("-");
+      const formattedDate = `${day}/${month}/${year}`;
+      const clients = rows.map((row, index) => {
+        const quantities = [
+          `${row.pales || 0} palés`,
+          `${row.bultos || 0} bultos`,
+          `${row.cajas || 0} cajas`
+        ].map(escapeHtml).join(" · ");
+        return `<li class="print-client">
+          <div class="print-client-heading">
+            <span class="print-client-number">${index + 1}.</span>
+            <strong>${escapeHtml(window.AppStore.titleCase(row.cliente))}</strong>
+            <span class="print-checkbox" aria-label="Casilla para marcar a mano"></span>
+          </div>
+          <p class="print-quantities">${quantities}</p>
+        </li>`;
+      });
+
+      report.innerHTML = `
+        <header class="print-report-header">
+          <h1>Lista de clientes</h1>
+          <p><strong>${escapeHtml(selectedTransport.nombre)}</strong> · Fecha: ${escapeHtml(formattedDate)}</p>
+        </header>
+        ${clients.length
+          ? `<ol class="print-client-list">${clients.join("")}</ol>`
+          : '<p class="print-empty-state">No hay clientes en este transporte.</p>'}
+      `;
+      report.hidden = false;
+      window.print();
+    } catch (error) {
+      console.error("No se pudo preparar la lista para imprimir:", error);
+      window.App.showToast(error.message || "No se pudo preparar la lista para imprimir.");
+    } finally {
+      document.querySelector("#printReport").hidden = true;
+      printing = false;
+    }
+  }
+
   function init() {
     document.querySelector("#officeTransportSelect").addEventListener("change", event => {
       selectedTransportKey = event.target.value;
@@ -334,5 +389,5 @@
     });
   }
 
-  window.UiExpediciones = { init, render };
+  window.UiExpediciones = { init, render, print: printSelectedTransport };
 })();

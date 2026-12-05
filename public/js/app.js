@@ -230,6 +230,15 @@
       }
     });
     document.addEventListener("keydown", event => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "p" &&
+        !document.querySelector("#appShell").hidden
+      ) {
+        event.preventDefault();
+        window.UiExpediciones.print();
+        return;
+      }
       if (event.key !== "Escape") return;
       if (!document.querySelector("#deleteDialog").hidden) {
         document.querySelector("#deleteDialog").hidden = true;

@@ -468,6 +468,57 @@ button:not(:disabled):active { transform: scale(.98); }
   from { opacity: 0; transform: translate(-50%, 12px); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
+
+@page { size: portrait; margin: 8mm; }
+@media print {
+  html, body {
+    min-height: 0;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  body > :not(#printReport) { display: none !important; }
+  #printReport {
+    display: block !important;
+    color: #111 !important;
+    font: 10pt/1.35 Arial, sans-serif;
+  }
+  .print-report-header {
+    padding-bottom: 2mm;
+    border-bottom: 1px solid #777;
+  }
+  .print-report-header h1 { margin: 0 0 1mm; font-size: 15pt; }
+  .print-report-header p { margin: 0; }
+  .print-client-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 6mm;
+    align-items: start;
+    margin: 2mm 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .print-client {
+    padding: 1.5mm 0;
+    border-bottom: 1px solid #bbb;
+    break-inside: avoid;
+  }
+  .print-client-heading {
+    display: grid;
+    grid-template-columns: 6mm minmax(0, 1fr) 5mm;
+    align-items: center;
+    gap: 1mm;
+    font-size: 9pt;
+    break-after: avoid;
+  }
+  .print-client-number { font-weight: 700; }
+  .print-quantities { margin: .5mm 0 0 7mm; font-size: 8pt; }
+  .print-checkbox {
+    width: 3.5mm;
+    height: 3.5mm;
+    justify-self: end;
+    border: 1px solid #111;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;

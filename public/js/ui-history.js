@@ -41,20 +41,25 @@
     return `${pales || 0} palés · ${bultos || 0} bultos · ${cajas || 0} cajas`;
   }
 
-  function renderEntry(entry) {
-    let description;
+  function describeEntry(entry) {
     if (entry.tipo === "correccion") {
-      description = `Corrección: ${amount(entry.antes?.pales, entry.antes?.bultos, entry.antes?.cajas)} → ${amount(entry.despues?.pales, entry.despues?.bultos, entry.despues?.cajas)}`;
-    } else {
-      description = `Añadido: ${amount(entry.pales, entry.bultos, entry.cajas)}`;
+      return `Corrección: ${amount(entry.antes?.pales, entry.antes?.bultos, entry.antes?.cajas)} → ${amount(entry.despues?.pales, entry.despues?.bultos, entry.despues?.cajas)}`;
     }
-    const presentations = (entry.presentaciones || []).map(item =>
+    return `Añadido: ${amount(entry.pales, entry.bultos, entry.cajas)}`;
+  }
+
+  function renderPresentations(entry) {
+    return (entry.presentaciones || []).map(item =>
       `<span class="presentation-chip">${item.tipo === "bulto" ? "Bulto" : "Palé"} ${item.numero}: ${item.cajas} cajas</span>`
     ).join("");
+  }
+
+  function renderEntry(entry) {
+    const presentations = renderPresentations(entry);
     return `<li class="history-entry">
       <time>${escapeHtml(formatDate(entry.registradoEn))}</time>
       <strong>${escapeHtml(window.AppStore.titleCase(entry.cliente || "Cliente"))}</strong>
-      <span>${escapeHtml(description)}</span>
+      <span>${escapeHtml(describeEntry(entry))}</span>
       ${presentations ? `<div class="history-presentations">${presentations}</div>` : ""}
     </li>`;
   }
