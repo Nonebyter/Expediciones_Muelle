@@ -10,6 +10,7 @@
     details: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'
   };
   const historyRequests = new WeakMap();
+  const historyBindings = new WeakMap();
 
   function escapeHtml(value) {
     const element = document.createElement("span");
@@ -101,11 +102,21 @@
   }
 
   function bind(container, rows) {
-    container.querySelectorAll("[data-history-toggle]").forEach(buttonElement => {
-      buttonElement.addEventListener("click", () => {
-        const row = rows.find(item => item.id === buttonElement.dataset.historyToggle);
-        if (row) loadHistory(container, buttonElement, row);
-      });
+    const binding = historyBindings.get(container);
+    if (binding) {
+      binding.rows = rows;
+      return;
+    }
+
+    const newBinding = { rows };
+    historyBindings.set(container, newBinding);
+    container.addEventListener("click", event => {
+      const buttonElement = event.target instanceof Element
+        ? event.target.closest("[data-history-toggle]")
+        : null;
+      if (!buttonElement || !container.contains(buttonElement)) return;
+      const row = newBinding.rows.find(item => item.id === buttonElement.dataset.historyToggle);
+      if (row) loadHistory(container, buttonElement, row);
     });
   }
 
