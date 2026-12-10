@@ -9,6 +9,10 @@
   let officeDetailRow = null;
   let deletingRow = null;
   let editingRow = null;
+  const editAllocations = new Map();
+  let editBreakdownUnknown = false;
+  let editBreakdownLoading = false;
+  let editRequest = 0;
   let deferredInstallPrompt = null;
   let authExpiryTimer = null;
   let workspaceInitialized = false;
@@ -98,29 +102,204 @@
     document.querySelector("#cancelDeleteButton").focus();
   }
 
-  function openEditDialog(row) {
+  async function openEditDialog(row) {
     if (!row) return;
+    const request = ++editRequest;
     editingRow = row;
+    editAllocations.clear();
+    const totalPresentations = (row.pales || 0) + (row.bultos || 0);
+    const storedPresentations = Array.isArray(row.presentaciones) ? row.presentaciones : [];
+    const expectedKeys = new Set([
+      ...Array.from({ length: row.pales || 0 }, (_, index) => `pale-${index + 1}`),
+      ...Array.from({ length: row.bultos || 0 }, (_, index) => `bulto-${index + 1}`)
+    ]);
+    const storedKeys = storedPresentations.map(item => `${item.tipo}-${item.numero}`);
+    const hasCompleteBreakdown = storedPresentations.length === totalPresentations &&
+      storedPresentations.every(item => Number.isInteger(Number(item.cajas)) && Number(item.cajas) >= 0) &&
+      new Set(storedKeys).size === storedKeys.length &&
+      storedKeys.every(key => expectedKeys.has(key)) &&
+      expectedKeys.size === storedKeys.length &&
+      storedPresentations.reduce((total, item) => total + Number(item.cajas), 0) === (row.cajas || 0);
+    editBreakdownUnknown = totalPresentations > 1 && !hasCompleteBreakdown;
+    editBreakdownLoading = totalPresentations > 1 && !hasCompleteBreakdown;
+    if (hasCompleteBreakdown) {
+      storedPresentations.forEach(item => editAllocations.set(`${item.tipo}-${item.numero}`, item.cajas));
+    } else if (totalPresentations === 1) {
+      const type = row.pales ? "pale" : "bulto";
+      editAllocations.set(`${type}-1`, row.cajas || 0);
+    }
     document.querySelector("#editClient").value = window.AppStore.titleCase(row.cliente || "");
     document.querySelector("#editPales").value = row.pales || 0;
     document.querySelector("#editBultos").value = row.bultos || 0;
     document.querySelector("#editCajas").value = row.cajas || 0;
+    setEditBreakdownLoading(editBreakdownLoading);
+    renderEditPresentationBreakdown();
     document.querySelector("#editDialog").hidden = false;
     document.querySelector("#editClient").focus();
+    if (!editBreakdownLoading) return;
+
+    try {
+      const currentPresentations = await window.AppStore.getCurrentPresentations(row);
+      if (request !== editRequest) return;
+      if (currentPresentations) {
+        currentPresentations.forEach(item =>
+          editAllocations.set(`${item.tipo}-${item.numero}`, item.cajas)
+        );
+        editBreakdownUnknown = false;
+      }
+    } catch (error) {
+      if (request !== editRequest) return;
+      console.error("No se pudo recuperar el desglose actual:", error);
+      showToast("No se pudo recuperar el desglose actual. Comprueba las cantidades antes de corregir.");
+    } finally {
+      if (request === editRequest) {
+        editBreakdownLoading = false;
+        setEditBreakdownLoading(false);
+        renderEditPresentationBreakdown();
+      }
+    }
+  }
+
+  function setEditBreakdownLoading(loading) {
+    document.querySelector("#editPales").disabled = loading;
+    document.querySelector("#editBultos").disabled = loading;
+    document.querySelector('#editForm button[type="submit"]').disabled = loading;
+  }
+
+  function closeEditDialog() {
+    editRequest += 1;
+    editBreakdownLoading = false;
+    document.querySelector("#editDialog").hidden = true;
+    document.querySelector("#editPales").disabled = false;
+    document.querySelector("#editBultos").disabled = false;
+    document.querySelector('#editForm button[type="submit"]').disabled = false;
+    editingRow = null;
+    editAllocations.clear();
+  }
+
+  function renderEditPresentationBreakdown() {
+    const pales = Number(document.querySelector("#editPales").value) || 0;
+    const bultos = Number(document.querySelector("#editBultos").value) || 0;
+    const presentations = [
+      ...Array.from({ length: pales }, (_, index) => ({ tipo: "pale", numero: index + 1 })),
+      ...Array.from({ length: bultos }, (_, index) => ({ tipo: "bulto", numero: index + 1 }))
+    ];
+    const breakdown = document.querySelector("#editPresentationBreakdown");
+    const boxesInput = document.querySelector("#editCajas");
+    if (presentations.length <= 1) {
+      breakdown.hidden = true;
+      breakdown.innerHTML = "";
+      boxesInput.readOnly = false;
+      boxesInput.required = true;
+      const only = presentations[0];
+      if (only && editAllocations.has(`${only.tipo}-1`)) {
+        boxesInput.value = editAllocations.get(`${only.tipo}-1`);
+      }
+      return;
+    }
+
+    boxesInput.readOnly = true;
+    boxesInput.required = false;
+    breakdown.hidden = false;
+    if (editBreakdownLoading) {
+      breakdown.innerHTML = `
+        <div class="presentation-heading">
+          <strong>Cajas por presentación</strong>
+          <span>Recuperando cantidades actuales…</span>
+        </div>
+        <p class="dialog-help">Total actual: ${Number(editingRow?.cajas) || 0} cajas.</p>
+      `;
+      return;
+    }
+    breakdown.innerHTML = `
+      <div class="presentation-heading">
+        <strong>Cajas por presentación</strong>
+        <span id="editPresentationTotal">Completa el desglose</span>
+      </div>
+      ${editBreakdownUnknown
+        ? '<p class="edit-breakdown-warning">Este registro no conserva un desglose fiable. Introduce las cajas actuales de cada unidad.</p>'
+        : ""}
+      <div class="presentation-grid">
+        ${presentations.map(item => {
+          const key = `${item.tipo}-${item.numero}`;
+          const label = `${item.tipo === "bulto" ? "Bulto" : "Palé"} ${item.numero}`;
+          const storedValue = editAllocations.get(key);
+          const value = Number.isInteger(Number(storedValue)) && Number(storedValue) >= 0
+            ? Number(storedValue)
+            : "";
+          return `<label class="presentation-input" for="edit-boxes-${key}">
+            <span>${label}</span>
+            <input id="edit-boxes-${key}" type="number" min="0" step="1" inputmode="numeric"
+              data-edit-presentation="${key}" value="${value}" required>
+          </label>`;
+        }).join("")}
+      </div>
+    `;
+    breakdown.querySelectorAll("[data-edit-presentation]").forEach(input => {
+      input.addEventListener("input", event => {
+        const key = event.currentTarget.dataset.editPresentation;
+        if (event.currentTarget.value === "") editAllocations.delete(key);
+        else editAllocations.set(key, event.currentTarget.valueAsNumber);
+        updateEditPresentationTotal(presentations);
+      });
+    });
+    updateEditPresentationTotal(presentations);
+  }
+
+  function updateEditPresentationTotal(presentations) {
+    const total = document.querySelector("#editPresentationTotal");
+    if (!total) return;
+    const keys = presentations.map(item => `${item.tipo}-${item.numero}`);
+    const complete = keys.every(key =>
+      editAllocations.has(key) &&
+      Number.isInteger(Number(editAllocations.get(key))) &&
+      Number(editAllocations.get(key)) >= 0
+    );
+    if (!complete) {
+      const currentTotal = Number(editingRow?.cajas) || 0;
+      total.textContent = `Total actual: ${currentTotal} cajas · completa las unidades`;
+      return;
+    }
+    const sum = keys.reduce((amount, key) => amount + Number(editAllocations.get(key)), 0);
+    total.textContent = `Total: ${sum} cajas`;
+    document.querySelector("#editCajas").value = sum;
+  }
+
+  function getEditPresentations(pales, bultos, cajas) {
+    if (pales + bultos <= 1) {
+      if (!pales && !bultos) return [];
+      return [{ tipo: pales ? "pale" : "bulto", numero: 1, cajas }];
+    }
+    return [
+      ...Array.from({ length: pales }, (_, index) => ({
+        tipo: "pale",
+        numero: index + 1,
+        cajas: Number(editAllocations.get(`pale-${index + 1}`))
+      })),
+      ...Array.from({ length: bultos }, (_, index) => ({
+        tipo: "bulto",
+        numero: index + 1,
+        cajas: Number(editAllocations.get(`bulto-${index + 1}`))
+      }))
+    ];
   }
 
   async function saveEdit(event) {
     event.preventDefault();
     if (!editingRow) return;
     try {
+      const pales = document.querySelector("#editPales").valueAsNumber;
+      const bultos = document.querySelector("#editBultos").valueAsNumber;
+      const cajas = document.querySelector("#editCajas").valueAsNumber;
       await window.AppStore.updateRecord(editingRow, {
         cliente: document.querySelector("#editClient").value,
-        pales: document.querySelector("#editPales").valueAsNumber,
-        bultos: document.querySelector("#editBultos").valueAsNumber,
-        cajas: document.querySelector("#editCajas").valueAsNumber
+        pales,
+        bultos,
+        cajas,
+        presentaciones: getEditPresentations(pales, bultos, cajas)
       });
       document.querySelector("#editDialog").hidden = true;
-      editingRow = null;
+      closeEditDialog();
       showToast("Cambios guardados");
     } catch (error) {
       showToast(error.message || "No se pudo editar el registro");
@@ -216,17 +395,18 @@
     });
     document.querySelector("#confirmDeleteButton").addEventListener("click", confirmDelete);
     document.querySelector("#editForm").addEventListener("submit", saveEdit);
+    ["#editPales", "#editBultos"].forEach(selector => {
+      document.querySelector(selector).addEventListener("input", renderEditPresentationBreakdown);
+    });
     document.querySelector("#editClient").addEventListener("blur", event => {
       event.target.value = window.AppStore.titleCase(event.target.value);
     });
     document.querySelector("#cancelEditButton").addEventListener("click", () => {
-      document.querySelector("#editDialog").hidden = true;
-      editingRow = null;
+      closeEditDialog();
     });
     document.querySelector("#editDialog").addEventListener("click", event => {
       if (event.target.id === "editDialog") {
-        event.currentTarget.hidden = true;
-        editingRow = null;
+        closeEditDialog();
       }
     });
     document.addEventListener("keydown", event => {
@@ -250,8 +430,7 @@
       }
       if (!document.querySelector("#officeDetailDialog").hidden) closeOfficeDetailDialog();
       if (!document.querySelector("#editDialog").hidden) {
-        document.querySelector("#editDialog").hidden = true;
-        editingRow = null;
+        closeEditDialog();
       }
     });
     document.querySelector("#deleteDialog").addEventListener("click", event => {

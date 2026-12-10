@@ -85,6 +85,27 @@
     return normalized;
   }
 
+  function reindexPresentations(presentations) {
+    const indexes = { pale: 0, bulto: 0 };
+    return presentations.map(item => ({
+      ...item,
+      numero: ++indexes[item.tipo]
+    }));
+  }
+
+  function completePresentations(record, values) {
+    if (!Array.isArray(record.presentaciones)) return null;
+    try {
+      const presentations = normalizePresentations(record, values);
+      return presentations.length === values[0] + values[1] &&
+        presentations.reduce((total, item) => total + item.cajas, 0) === values[2]
+        ? presentations
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   function historyIdsFor(row, id) {
     return [...new Set([...(row?.historialIds || []), row?.id || id])];
   }
@@ -138,7 +159,10 @@
         const existing = snap.exists ? snap.data() : null;
         const historialIds = historyIdsFor(existing, ref.id);
         const historialId = historialIds[0];
-        transaction.set(ref, {
+        const existingPresentations = existing
+          ? completePresentations(existing, [existing.pales || 0, existing.bultos || 0, existing.cajas || 0])
+          : [];
+        const updatedRecord = {
           fechaOperativa: record.fechaOperativa,
           transporte,
           esVolatil: Boolean(record.esVolatil),
@@ -154,7 +178,13 @@
           origenMovimiento: existing?.origenMovimiento || null,
           historialIds,
           actualizadoEn: window.firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
+        };
+        if (existingPresentations) {
+          updatedRecord.presentaciones = reindexPresentations([...existingPresentations, ...presentaciones]);
+        } else if (existing) {
+          updatedRecord.presentaciones = null;
+        }
+        transaction.set(ref, updatedRecord, { merge: true });
         transaction.set(historyRef, {
           historialId,
           fechaOperativa: record.fechaOperativa,
@@ -179,6 +209,9 @@
     const historialIds = historyIdsFor(existing, key);
     const historialId = historialIds[0];
     const orden = nextLocalHistoryOrder(data);
+    const existingPresentations = existing
+      ? completePresentations(existing, [existing.pales || 0, existing.bultos || 0, existing.cajas || 0])
+      : [];
     data.filas[key] = {
       id: key,
       fechaOperativa: record.fechaOperativa,
@@ -195,6 +228,9 @@
       emailEnviadoPor: null,
       origenMovimiento: existing?.origenMovimiento || null,
       historialIds,
+      presentaciones: existingPresentations
+        ? reindexPresentations([...existingPresentations, ...presentaciones])
+        : existing ? null : reindexPresentations(presentaciones),
       actualizadoEn: new Date().toISOString()
     };
     if (!data.historial[historialId]) data.historial[historialId] = [];
@@ -224,6 +260,7 @@
       throw new Error("Las cantidades deben ser números enteros iguales o mayores que cero.");
     }
     if (!values.some(value => value > 0)) throw new Error("Debe quedar al menos una cantidad mayor que cero.");
+    const presentaciones = normalizePresentations(changes, values);
 
     if (db) {
       const sourceRef = db.collection("cargas").doc(row.id);
@@ -245,6 +282,7 @@
           pales: values[0],
           bultos: values[1],
           cajas: values[2],
+          presentaciones,
           historialIds: sourceHistoryIds,
           ratificado: false,
           emailEnviado: false,
@@ -259,6 +297,10 @@
           const destinationSnap = await transaction.get(destinationRef);
           if (destinationSnap.exists) {
             const target = destinationSnap.data();
+            const targetPresentations = completePresentations(
+              target,
+              [target.pales || 0, target.bultos || 0, target.cajas || 0]
+            );
             transaction.set(destinationRef, {
               ...target,
               cliente: titleCase(target.cliente || cliente),
@@ -266,6 +308,9 @@
               pales: (target.pales || 0) + values[0],
               bultos: (target.bultos || 0) + values[1],
               cajas: (target.cajas || 0) + values[2],
+              presentaciones: targetPresentations
+                ? reindexPresentations([...targetPresentations, ...presentaciones])
+                : null,
               historialIds: [...new Set([...historyIdsFor(target, destinationRef.id), ...sourceHistoryIds])],
               ratificado: false,
               emailEnviado: false,
@@ -287,9 +332,13 @@
           antes: {
             pales: source.pales || 0,
             bultos: source.bultos || 0,
-            cajas: source.cajas || 0
+            cajas: source.cajas || 0,
+            presentaciones: completePresentations(
+              source,
+              [source.pales || 0, source.bultos || 0, source.cajas || 0]
+            )
           },
-          despues: { pales: values[0], bultos: values[1], cajas: values[2] },
+          despues: { pales: values[0], bultos: values[1], cajas: values[2], presentaciones },
           orden,
           registradoEn: window.firebase.firestore.FieldValue.serverTimestamp()
         });
@@ -312,6 +361,13 @@
       target.pales += values[0];
       target.bultos += values[1];
       target.cajas += values[2];
+      const targetPresentations = completePresentations(
+        target,
+        [target.pales - values[0], target.bultos - values[1], target.cajas - values[2]]
+      );
+      target.presentaciones = targetPresentations
+        ? reindexPresentations([...targetPresentations, ...presentaciones])
+        : null;
       target.historialIds = [...new Set([...historyIdsFor(target, destinationKey), ...sourceHistoryIds])];
       target.ratificado = false;
       target.emailEnviado = false;
@@ -329,6 +385,7 @@
         pales: values[0],
         bultos: values[1],
         cajas: values[2],
+        presentaciones,
         historialIds: sourceHistoryIds,
         ratificado: false,
         emailEnviado: false,
@@ -343,8 +400,16 @@
       transporte: titleCase(row.transporte),
       cliente,
       tipo: "correccion",
-      antes: { pales: source.pales || 0, bultos: source.bultos || 0, cajas: source.cajas || 0 },
-      despues: { pales: values[0], bultos: values[1], cajas: values[2] },
+      antes: {
+        pales: source.pales || 0,
+        bultos: source.bultos || 0,
+        cajas: source.cajas || 0,
+        presentaciones: completePresentations(
+          source,
+          [source.pales || 0, source.bultos || 0, source.cajas || 0]
+        )
+      },
+      despues: { pales: values[0], bultos: values[1], cajas: values[2], presentaciones },
       orden,
       registradoEn: new Date().toISOString()
     });
@@ -550,6 +615,74 @@
       .sort(compareHistory);
   }
 
+  async function getCurrentPresentations(row, historyEntries) {
+    if (!row || !row.id) return null;
+    const values = [row.pales || 0, row.bultos || 0, row.cajas || 0];
+    const stored = completePresentations(row, values);
+    if (stored) return stored;
+
+    const history = historyEntries || await getHistory(row);
+    let currentValues = [0, 0, 0];
+    let presentations = [];
+    let known = true;
+    const chronologicalHistory = [...history].reverse();
+    for (const entry of chronologicalHistory) {
+      if (entry.tipo === "apunte") {
+        const addedValues = [entry.pales || 0, entry.bultos || 0, entry.cajas || 0];
+        const addedPresentations = completePresentations(entry, addedValues);
+        currentValues = currentValues.map((value, index) => value + addedValues[index]);
+        if (!known || !addedPresentations) {
+          known = false;
+          presentations = null;
+        } else {
+          presentations = reindexPresentations([...presentations, ...addedPresentations]);
+        }
+        continue;
+      }
+      if (entry.tipo !== "correccion") continue;
+
+      const before = entry.antes || {};
+      const after = entry.despues || {};
+      const beforeValues = [before.pales || 0, before.bultos || 0, before.cajas || 0];
+      const afterValues = [after.pales || 0, after.bultos || 0, after.cajas || 0];
+      const afterPresentations = completePresentations(after, afterValues);
+      if (afterPresentations) {
+        presentations = afterPresentations;
+        known = true;
+      } else if (afterValues[0] + afterValues[1] === 1) {
+        presentations = [{
+          tipo: afterValues[0] ? "pale" : "bulto",
+          numero: 1,
+          cajas: afterValues[2]
+        }];
+        known = true;
+      } else if (afterValues[0] + afterValues[1] === 0 && afterValues[2] === 0) {
+        presentations = [];
+        known = true;
+      } else if (known && currentValues.every((value, index) => value === beforeValues[index])) {
+        const afterCount = afterValues[0] + afterValues[1];
+        const currentCount = currentValues[0] + currentValues[1];
+        if (
+          currentCount === afterCount &&
+          currentValues[0] === afterValues[0] &&
+          currentValues[1] === afterValues[1] &&
+          currentValues[2] === afterValues[2]
+        ) {
+          presentations = reindexPresentations(presentations);
+        } else {
+          presentations = null;
+          known = false;
+        }
+      } else {
+        presentations = null;
+        known = false;
+      }
+      currentValues = afterValues;
+    }
+    if (!known || !currentValues.every((value, index) => value === values[index])) return null;
+    return completePresentations({ presentaciones: presentations }, values);
+  }
+
   function subscribe(fecha, onChange) {
     let unsubscribeFirestore = null;
     if (db) {
@@ -598,6 +731,7 @@
     deleteRecord,
     createVolatile,
     getHistory,
+    getCurrentPresentations,
     subscribe
   };
 })();

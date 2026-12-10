@@ -43,25 +43,64 @@
   }
 
   function describeEntry(entry) {
-    if (entry.tipo === "correccion") {
-      return `Corrección: ${amount(entry.antes?.pales, entry.antes?.bultos, entry.antes?.cajas)} → ${amount(entry.despues?.pales, entry.despues?.bultos, entry.despues?.cajas)}`;
-    }
     return `Añadido: ${amount(entry.pales, entry.bultos, entry.cajas)}`;
   }
 
-  function renderPresentations(entry) {
+  function renderPresentations(entry, variant) {
     return (entry.presentaciones || []).map(item =>
-      `<span class="presentation-chip">${item.tipo === "bulto" ? "Bulto" : "Palé"} ${item.numero}: ${item.cajas} cajas</span>`
+      `<span class="presentation-chip ${variant ? `presentation-chip-${variant}` : ""}">${item.tipo === "bulto" ? "Bulto" : "Palé"} ${escapeHtml(item.numero)}: ${escapeHtml(item.cajas)} cajas</span>`
     ).join("");
   }
 
-  function renderEntry(entry) {
-    const presentations = renderPresentations(entry);
-    return `<li class="history-entry">
-      <time>${escapeHtml(formatDate(entry.registradoEn))}</time>
+  function renderCurrentSnapshot(row, presentations) {
+    const currentChips = presentations?.length
+      ? renderPresentations({ presentaciones: presentations }, "current")
+      : "";
+    return `<section class="history-current" aria-label="Estado actual de la carga">
+      <div class="history-current-heading">
+        <strong>Estado actual</strong>
+        <span>Vigente</span>
+      </div>
+      <strong class="history-current-summary">${escapeHtml(amount(row.pales, row.bultos, row.cajas))}</strong>
+      ${currentChips
+        ? `<div class="history-presentations">${currentChips}</div>`
+        : '<p class="history-current-note">No se pudo reconstruir el detalle por palé o bulto con fiabilidad.</p>'}
+    </section>`;
+  }
+
+  function renderEntry(entry, isLatestEvent) {
+    const correction = entry.tipo === "correccion";
+    const presentations = correction
+      ? renderPresentations(entry.despues || {})
+      : renderPresentations(entry);
+    const previousPresentations = correction
+      ? renderPresentations(entry.antes || {}, "previous")
+      : "";
+    return `<li class="history-entry ${correction ? "is-correction" : ""} ${isLatestEvent ? "is-latest-event" : ""}">
+      <div class="history-entry-heading">
+        <time>${escapeHtml(formatDate(entry.registradoEn))}</time>
+        <div class="history-badges">
+          <span class="history-badge">${correction ? "Corrección" : "Añadido"}</span>
+          ${isLatestEvent ? '<span class="history-badge latest-event">Último movimiento</span>' : ""}
+        </div>
+      </div>
       <strong>${escapeHtml(window.AppStore.titleCase(entry.cliente || "Cliente"))}</strong>
-      <span>${escapeHtml(describeEntry(entry))}</span>
-      ${presentations ? `<div class="history-presentations">${presentations}</div>` : ""}
+      ${correction
+        ? `<div class="history-comparison">
+            <div class="history-amount before">
+              <span>Antes</span>
+              <strong>${escapeHtml(amount(entry.antes?.pales, entry.antes?.bultos, entry.antes?.cajas))}</strong>
+            </div>
+            <span class="history-arrow" aria-hidden="true">→</span>
+            <div class="history-amount after">
+              <span>Después</span>
+              <strong>${escapeHtml(amount(entry.despues?.pales, entry.despues?.bultos, entry.despues?.cajas))}</strong>
+            </div>
+          </div>
+          ${previousPresentations ? `<div class="history-presentations"><span class="history-detail-label">Antes</span>${previousPresentations}</div>` : ""}
+          ${presentations ? `<div class="history-presentations"><span class="history-detail-label">Después</span>${presentations}</div>` : ""}`
+        : `<span>${escapeHtml(describeEntry(entry))}</span>
+          ${presentations ? `<div class="history-presentations">${presentations}</div>` : ""}`}
     </li>`;
   }
 
@@ -72,9 +111,12 @@
     try {
       const history = await window.AppStore.getHistory(row);
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
-      panel.innerHTML = history.length
-        ? `<ol class="history-list">${history.map(renderEntry).join("")}</ol>`
-        : '<p class="history-message">No hay apuntes anteriores para este registro.</p>';
+      const currentPresentations = await window.AppStore.getCurrentPresentations(row, history);
+      if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
+      panel.innerHTML = `${renderCurrentSnapshot(row, currentPresentations)}
+        ${history.length
+          ? `<ol class="history-list">${history.map((entry, index) => renderEntry(entry, index === 0)).join("")}</ol>`
+          : '<p class="history-message">No hay apuntes anteriores para este registro.</p>'}`;
     } catch (error) {
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
       panel.innerHTML = '<p class="history-message history-error">No se pudo cargar el histórico. Inténtalo de nuevo.</p>';
