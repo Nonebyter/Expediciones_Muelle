@@ -227,11 +227,17 @@
           const value = Number.isInteger(Number(storedValue)) && Number(storedValue) >= 0
             ? Number(storedValue)
             : "";
-          return `<label class="presentation-input" for="edit-boxes-${key}">
-            <span>${label}</span>
-            <input id="edit-boxes-${key}" type="number" min="0" step="1" inputmode="numeric"
-              data-edit-presentation="${key}" value="${value}" required>
-          </label>`;
+          return `<div class="presentation-edit-item">
+            <label class="presentation-input" for="edit-boxes-${key}">
+              <span>${label}</span>
+              <input id="edit-boxes-${key}" type="number" min="0" step="1" inputmode="numeric"
+                data-edit-presentation="${key}" value="${value}" required>
+            </label>
+            ${presentations.length > 1
+              ? `<button class="remove-presentation-button" type="button" data-remove-edit-presentation="${key}"
+                  aria-label="Eliminar ${label}" title="Eliminar ${label}">×</button>`
+              : ""}
+          </div>`;
         }).join("")}
       </div>
     `;
@@ -243,7 +249,28 @@
         updateEditPresentationTotal(presentations);
       });
     });
+    breakdown.querySelectorAll("[data-remove-edit-presentation]").forEach(button => {
+      button.addEventListener("click", () => {
+        const [type, number] = button.dataset.removeEditPresentation.split("-");
+        removeEditPresentation(type, Number(number));
+      });
+    });
     updateEditPresentationTotal(presentations);
+  }
+
+  function removeEditPresentation(type, number) {
+    const countInput = document.querySelector(type === "pale" ? "#editPales" : "#editBultos");
+    const count = Number(countInput.value) || 0;
+    if (count <= 0 || number < 1 || number > count) return;
+    for (let current = number; current < count; current++) {
+      const sourceKey = `${type}-${current + 1}`;
+      const targetKey = `${type}-${current}`;
+      if (editAllocations.has(sourceKey)) editAllocations.set(targetKey, editAllocations.get(sourceKey));
+      else editAllocations.delete(targetKey);
+    }
+    editAllocations.delete(`${type}-${count}`);
+    countInput.value = count - 1;
+    renderEditPresentationBreakdown();
   }
 
   function updateEditPresentationTotal(presentations) {

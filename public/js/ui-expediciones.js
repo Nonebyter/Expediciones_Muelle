@@ -31,9 +31,12 @@
           key: window.AppStore.normalize(row.transporte)
         }])
     ).values()];
-    return [...habitual, ...volatile, ...usedVolatile.filter(
-      item => !volatile.some(existing => existing.key === item.key)
-    )];
+    const unique = new Map();
+    [...habitual, ...volatile, ...usedVolatile].forEach(item => {
+      const key = window.AppStore.normalize(item.key || item.nombre);
+      if (!unique.has(key)) unique.set(key, { ...item, key });
+    });
+    return [...unique.values()];
   }
 
   function displayRows(rows) {
