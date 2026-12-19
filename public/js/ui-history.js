@@ -11,6 +11,7 @@
   };
   const historyRequests = new WeakMap();
   const historyBindings = new WeakMap();
+  const presentationBindings = new WeakSet();
 
   function escapeHtml(value) {
     const element = document.createElement("span");
@@ -47,9 +48,28 @@
   }
 
   function renderPresentations(entry, variant) {
-    return (entry.presentaciones || []).map(item =>
-      `<span class="presentation-chip ${variant ? `presentation-chip-${variant}` : ""}">${item.tipo === "bulto" ? "Bulto" : "Palé"} ${escapeHtml(item.numero)}: ${escapeHtml(item.cajas)} cajas</span>`
-    ).join("");
+    const presentations = entry.presentaciones || [];
+    return presentations.map(item => {
+      const className = `presentation-chip ${variant ? `presentation-chip-${variant}` : ""}`;
+      const label = `${item.tipo === "bulto" ? "Bulto" : "Palé"} ${escapeHtml(item.numero)}: ${escapeHtml(item.cajas)} cajas`;
+      return presentations.length > 1
+        ? `<button type="button" class="${className}" data-presentation-chip-toggle aria-pressed="false">${label}</button>`
+        : `<span class="${className}">${label}</span>`;
+    }).join("");
+  }
+
+  function bindPresentationChips(panel) {
+    if (presentationBindings.has(panel)) return;
+    presentationBindings.add(panel);
+    panel.addEventListener("click", event => {
+      const chip = event.target instanceof Element
+        ? event.target.closest("[data-presentation-chip-toggle]")
+        : null;
+      if (!chip || !panel.contains(chip)) return;
+      const selected = chip.getAttribute("aria-pressed") === "true";
+      chip.setAttribute("aria-pressed", String(!selected));
+      chip.classList.toggle("is-selected", !selected);
+    });
   }
 
   function renderCurrentSnapshot(row, presentations) {
@@ -107,6 +127,7 @@
   async function renderHistory(panel, row, isVisible) {
     const request = {};
     historyRequests.set(panel, request);
+    bindPresentationChips(panel);
     panel.innerHTML = '<p class="history-message">Cargando histórico…</p>';
     try {
       const history = await window.AppStore.getHistory(row);
