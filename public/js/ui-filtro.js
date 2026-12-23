@@ -136,20 +136,35 @@
           return `<label class="presentation-input" for="boxes-${key}">
             <span>${label}</span>
             <input id="boxes-${key}" type="number" min="0" step="1" inputmode="numeric"
-              data-presentation-boxes="${key}" value="${boxAllocations.get(key) || 0}">
+              data-presentation-boxes="${key}" value="${boxAllocations.has(key) ? boxAllocations.get(key) : ""}">
           </label>`;
         }).join("")}
       </div>
     `;
     breakdown.querySelectorAll("[data-presentation-boxes]").forEach(input => {
+      input.addEventListener("focus", () => {
+        input.dataset.previousValue = input.value;
+        input.dataset.edited = "false";
+        if (input.value !== "") input.value = "";
+      });
       input.addEventListener("input", () => {
-        const count = Math.max(0, Math.floor(Number(input.value) || 0));
-        input.value = count;
-        boxAllocations.set(input.dataset.presentationBoxes, count);
+        input.dataset.edited = "true";
+        if (input.value === "") {
+          boxAllocations.delete(input.dataset.presentationBoxes);
+        } else {
+          const count = Math.max(0, Math.floor(Number(input.value) || 0));
+          input.value = count;
+          boxAllocations.set(input.dataset.presentationBoxes, count);
+        }
         values.cajas = getPresentations().reduce((total, item) => total + item.cajas, 0);
         cajasInput.value = values.cajas;
         breakdown.querySelector("#presentationBoxesTotal").textContent = values.cajas;
         validateForm();
+      });
+      input.addEventListener("blur", () => {
+        if (input.dataset.edited === "false") input.value = input.dataset.previousValue;
+        delete input.dataset.previousValue;
+        delete input.dataset.edited;
       });
     });
   }

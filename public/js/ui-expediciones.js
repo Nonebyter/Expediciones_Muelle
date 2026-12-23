@@ -52,6 +52,50 @@
     });
   }
 
+  function updateBooleanControls(row) {
+    const container = document.querySelector("#expedicionesBlocks");
+    const card = [...container.querySelectorAll("[data-office-row]")]
+      .find(element => element.dataset.officeRow === row.id);
+    if (!card) return;
+
+    card.className = `row-card ${row.ratificado ? "ratificado" : "pending"} ${row.emailEnviado ? "email-sent" : ""}`;
+    card.querySelector(".row-client small").textContent = row.origenMovimiento
+      ? `Movido desde ${window.AppStore.titleCase(row.origenMovimiento)}`
+      : (row.ratificado ? "Ratificado" : "Pendiente de ratificar");
+
+    const ratifyButton = card.querySelector("[data-ratify-id]");
+    if (ratifyButton) {
+      const label = row.ratificado ? "Retirar ratificación" : "Ratificar carga";
+      ratifyButton.classList.toggle("ratificado", Boolean(row.ratificado));
+      ratifyButton.setAttribute("aria-label", label);
+      ratifyButton.title = label;
+      const labelNode = [...ratifyButton.childNodes].find(node =>
+        node.nodeType === Node.TEXT_NODE && node.textContent.trim()
+      );
+      if (labelNode) {
+        const leading = labelNode.textContent.match(/^\s*/)[0];
+        const trailing = labelNode.textContent.match(/\s*$/)[0];
+        labelNode.textContent = `${leading}${row.ratificado ? "Ratificado" : "Pendiente"}${trailing}`;
+      }
+    }
+
+    const emailButton = card.querySelector("[data-email-id]");
+    if (emailButton) {
+      const label = row.emailEnviado ? "Marcar correo como pendiente" : "Marcar correo como enviado";
+      emailButton.classList.toggle("sent", Boolean(row.emailEnviado));
+      emailButton.setAttribute("aria-label", label);
+      emailButton.title = label;
+      emailButton.querySelector("span").textContent = row.emailEnviado ? "Enviado" : "Pendiente";
+    }
+
+    if (ratifyButton) {
+      const pending = container.querySelectorAll(".row-card.pending").length;
+      const pendingStat = [...container.querySelectorAll(".block-stats .stat-chip")]
+        .find(stat => stat.textContent.startsWith("Pendientes"));
+      if (pendingStat) pendingStat.querySelector("strong").textContent = pending;
+    }
+  }
+
   async function flushBooleanQueue(rowId, field, queue, save, messages) {
     const operation = queue.get(rowId);
     if (!operation || operation.running) return;
@@ -94,7 +138,7 @@
       queue.set(row.id, operation);
     }
     current[field] = operation.desired;
-    render();
+    updateBooleanControls(current);
     flushBooleanQueue(row.id, field, queue, save, messages);
   }
 
@@ -215,9 +259,10 @@
       selectedTransportKey = transports[0].key;
     }
     const selector = document.querySelector("#officeTransportSelect");
-    selector.innerHTML = transports.map(transport =>
+    const optionsMarkup = transports.map(transport =>
       `<option value="${escapeHtml(transport.key)}">${escapeHtml(transport.nombre)}</option>`
     ).join("");
+    if (selector.innerHTML !== optionsMarkup) selector.innerHTML = optionsMarkup;
     selector.value = selectedTransportKey;
     const selectedTransport = transports.find(item => item.key === selectedTransportKey);
     const container = document.querySelector("#expedicionesBlocks");
@@ -230,7 +275,7 @@
       cajas: sum.cajas + (row.cajas || 0)
     }), { pales: 0, bultos: 0, cajas: 0 });
     const pending = rows.filter(row => !row.ratificado).length;
-    container.innerHTML = `
+    const markup = `
         <section class="transport-block">
           <div class="block-header">
             <h2>${escapeHtml(selectedTransport.nombre)}</h2>
@@ -273,6 +318,8 @@
       `;
 
     window.UiHistory.bind(container, rows);
+    if (container.innerHTML === markup) return;
+    container.innerHTML = markup;
     container.querySelectorAll("[data-office-row]").forEach(card => {
       const openDetails = () => {
         const row = state.filas.find(item => item.id === card.dataset.editRowId);

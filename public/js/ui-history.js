@@ -12,6 +12,24 @@
   const historyRequests = new WeakMap();
   const historyBindings = new WeakMap();
   const presentationBindings = new WeakSet();
+  const selectedPresentationChipsKey = "expediciones-muelle-selected-presentation-chips-v1";
+  const selectedPresentationChips = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(selectedPresentationChipsKey) || "[]");
+      return new Set(Array.isArray(saved) ? saved.filter(item => typeof item === "string") : []);
+    } catch (error) {
+      console.warn("No se pudieron recuperar las selecciones del histórico:", error);
+      return new Set();
+    }
+  })();
+
+  function saveSelectedPresentationChips() {
+    try {
+      localStorage.setItem(selectedPresentationChipsKey, JSON.stringify([...selectedPresentationChips]));
+    } catch (error) {
+      console.warn("No se pudieron guardar las selecciones del histórico:", error);
+    }
+  }
 
   function escapeHtml(value) {
     const element = document.createElement("span");
@@ -47,13 +65,15 @@
     return `Añadido: ${amount(entry.pales, entry.bultos, entry.cajas)}`;
   }
 
-  function renderPresentations(entry, variant) {
+  function renderPresentations(entry, variant, namespace) {
     const presentations = entry.presentaciones || [];
     return presentations.map(item => {
-      const className = `presentation-chip ${variant ? `presentation-chip-${variant}` : ""}`;
+      const key = `${namespace}:${item.tipo}-${item.numero}`;
+      const selected = selectedPresentationChips.has(key);
+      const className = `presentation-chip ${variant ? `presentation-chip-${variant}` : ""}${selected ? " is-selected" : ""}`;
       const label = `${item.tipo === "bulto" ? "Bulto" : "Palé"} ${escapeHtml(item.numero)}: ${escapeHtml(item.cajas)} cajas`;
       return presentations.length > 1
-        ? `<button type="button" class="${className}" data-presentation-chip-toggle aria-pressed="false">${label}</button>`
+        ? `<button type="button" class="${className}" data-presentation-chip-toggle="${escapeHtml(key)}" aria-pressed="${selected}">${label}</button>`
         : `<span class="${className}">${label}</span>`;
     }).join("");
   }
@@ -67,14 +87,19 @@
         : null;
       if (!chip || !panel.contains(chip)) return;
       const selected = chip.getAttribute("aria-pressed") === "true";
+      const key = chip.dataset.presentationChipToggle;
+      if (!key) return;
+      if (selected) selectedPresentationChips.delete(key);
+      else selectedPresentationChips.add(key);
       chip.setAttribute("aria-pressed", String(!selected));
       chip.classList.toggle("is-selected", !selected);
+      saveSelectedPresentationChips();
     });
   }
 
   function renderCurrentSnapshot(row, presentations) {
     const currentChips = presentations?.length
-      ? renderPresentations({ presentaciones: presentations }, "current")
+      ? renderPresentations({ presentaciones: presentations }, "current", `${row.id}:current`)
       : "";
     return `<section class="history-current" aria-label="Estado actual de la carga">
       <div class="history-current-heading">
@@ -88,13 +113,14 @@
     </section>`;
   }
 
-  function renderEntry(entry, isLatestEvent) {
+  function renderEntry(entry, isLatestEvent, rowId, index) {
     const correction = entry.tipo === "correccion";
+    const identity = entry.id || `${entry.orden || "evento"}-${entry.registradoEn || index}`;
     const presentations = correction
-      ? renderPresentations(entry.despues || {})
-      : renderPresentations(entry);
+      ? renderPresentations(entry.despues || {}, "", `${rowId}:history:${identity}:after`)
+      : renderPresentations(entry, "", `${rowId}:history:${identity}`);
     const previousPresentations = correction
-      ? renderPresentations(entry.antes || {}, "previous")
+      ? renderPresentations(entry.antes || {}, "previous", `${rowId}:history:${identity}:before`)
       : "";
     return `<li class="history-entry ${correction ? "is-correction" : ""} ${isLatestEvent ? "is-latest-event" : ""}">
       <div class="history-entry-heading">
@@ -136,7 +162,7 @@
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
       panel.innerHTML = `${renderCurrentSnapshot(row, currentPresentations)}
         ${history.length
-          ? `<ol class="history-list">${history.map((entry, index) => renderEntry(entry, index === 0)).join("")}</ol>`
+          ? `<ol class="history-list">${history.map((entry, index) => renderEntry(entry, index === 0, row.id, index)).join("")}</ol>`
           : '<p class="history-message">No hay apuntes anteriores para este registro.</p>'}`;
     } catch (error) {
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;

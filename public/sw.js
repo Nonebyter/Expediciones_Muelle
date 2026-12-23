@@ -1,4 +1,4 @@
-const CACHE_NAME = "expediciones-muelle-v20";
+const CACHE_NAME = "expediciones-muelle-v21";
 const CORE_ASSETS = [
   "/",
   "/index.html",

@@ -5,11 +5,13 @@ PWA instalable para registrar y ratificar la mercancía de Filtro y Expediciones
 
 ## Datos compartidos y autenticación
 
-Vercel sirve la PWA y Firebase se usa para Authentication y Firestore. Los datos no se guardan en localStorage. La cuenta autorizada actualmente para pruebas es `test@test.com`. Las reglas bloquean cualquier otro usuario y caducan la autorización de Firestore 6 horas después del inicio de sesión.
+Vercel sirve la PWA y Firebase se usa para Authentication y Firestore. Los datos operativos no se guardan en localStorage; solo se conserva en el navegador la selección visual de chips del histórico. La cuenta autorizada actualmente para pruebas es `test@test.com`. Las reglas bloquean cualquier otro usuario y caducan la autorización de Firestore 6 horas después del inicio de sesión.
 
 Los apuntes nuevos guardan su histórico y el desglose de cajas por presentación en Firestore. Los datos anteriores a esta función conservan sus totales, pero no se puede reconstruir el detalle histórico que no se registró.
 
-El icono de histórico despliega las adiciones y correcciones por cliente tanto en Filtro como en Expediciones. En Expediciones, el acceso a histórico y acciones está en un botón en escritorio y mediante doble clic en móvil; abre el historial junto a Editar y Mover, sin repetir los totales que ya aparecen en la fila. Si se registra más de una presentación en un apunte, se introducen las cajas para cada palé y bulto; el total se calcula automáticamente.
+El icono de histórico despliega las adiciones y correcciones por cliente tanto en Filtro como en Expediciones. En Expediciones, el acceso a histórico y acciones está en un botón en escritorio y mediante doble clic en móvil; abre el historial junto a Editar y Mover, sin repetir los totales que ya aparecen en la fila. Si se registra más de una presentación en un apunte, se introducen las cajas para cada palé y bulto; los campos empiezan vacíos y al enfocarlos se puede sustituir el valor completo. El total se calcula automáticamente.
+
+La selección de los chips de palés y bultos del histórico se conserva en el navegador aunque se recargue la página. Los cambios de ratificación y envío actualizan la fila sin reconstruir la lista si los datos visibles no han cambiado.
 
 En Expediciones, cada fila permite marcar si el correo ya se envió; en móvil, el botón se sustituye por un gesto de arrastre que marca el envío y devuelve la fila a su sitio al soltarla. Las filas enviadas quedan sombreadas y el estado se sincroniza entre dispositivos. La ratificación responde de inmediato y conserva el último cambio realizado aunque se pulse varias veces seguidas. Los nombres de clientes y transportes se guardan con Iniciales Mayúsculas.
 
