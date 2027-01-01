@@ -715,6 +715,74 @@
     return completePresentations({ presentaciones: presentations }, values);
   }
 
+  const UI_STATE_KEY = "expediciones-muelle-ui-state-v1";
+  const uiStateFields = ["chips", "abiertos"];
+  const uiLocalSubscribers = new Set();
+
+  function emptyUiState(data) {
+    const state = {};
+    uiStateFields.forEach(field => {
+      state[field] = Array.isArray(data?.[field]) ? data[field].filter(item => typeof item === "string") : [];
+    });
+    return state;
+  }
+
+  function readLocalUiState(fecha) {
+    try {
+      return emptyUiState(JSON.parse(localStorage.getItem(UI_STATE_KEY))?.[fecha]);
+    } catch {
+      return emptyUiState();
+    }
+  }
+
+  function subscribeUiState(fecha, onChange) {
+    if (db) {
+      return db.collection("estadoUi").doc(fecha).onSnapshot(
+        snap => onChange(emptyUiState(snap.exists ? snap.data() : null)),
+        error => console.warn("No se pudo leer el estado de la interfaz:", error)
+      );
+    }
+    const emit = () => onChange(readLocalUiState(fecha));
+    uiLocalSubscribers.add(emit);
+    window.addEventListener("storage", emit);
+    emit();
+    return () => {
+      uiLocalSubscribers.delete(emit);
+      window.removeEventListener("storage", emit);
+    };
+  }
+
+  async function updateUiState(fecha, field, add, remove) {
+    if (!uiStateFields.includes(field) || (!add?.length && !remove?.length)) return;
+    if (db) {
+      const ref = db.collection("estadoUi").doc(fecha);
+      const { FieldValue } = window.firebase.firestore;
+      try {
+        if (add?.length) await ref.set({ [field]: FieldValue.arrayUnion(...add) }, { merge: true });
+        if (remove?.length) await ref.set({ [field]: FieldValue.arrayRemove(...remove) }, { merge: true });
+      } catch (error) {
+        console.warn("No se pudo guardar el estado de la interfaz:", error);
+      }
+      return;
+    }
+    try {
+      const all = JSON.parse(localStorage.getItem(UI_STATE_KEY)) || {};
+      const current = emptyUiState(all[fecha]);
+      const next = new Set(current[field]);
+      (remove || []).forEach(item => next.delete(item));
+      (add || []).forEach(item => next.add(item));
+      all[fecha] = { ...current, [field]: [...next] };
+      localStorage.setItem(UI_STATE_KEY, JSON.stringify(all));
+    } catch (error) {
+      console.warn("No se pudo guardar el estado de la interfaz:", error);
+    }
+    uiLocalSubscribers.forEach(subscriber => subscriber());
+  }
+
+  function getStoredPresentations(row) {
+    return row ? completePresentations(row, [row.pales || 0, row.bultos || 0, row.cajas || 0]) : null;
+  }
+
   function subscribe(fecha, onChange) {
     let unsubscribeFirestore = null;
     if (db) {
@@ -765,6 +833,9 @@
     createVolatile,
     getHistory,
     getCurrentPresentations,
+    getStoredPresentations,
+    subscribeUiState,
+    updateUiState,
     subscribe
   };
 })();

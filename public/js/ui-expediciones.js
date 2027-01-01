@@ -207,8 +207,10 @@
       `;
 
     window.UiHistory.bind(container, rows);
+    window.UiHistory.sync(state.fecha, state.filas);
     if (container.innerHTML === markup) return;
     container.innerHTML = markup;
+    window.UiHistory.restore(container, rows);
     container.querySelectorAll("[data-office-row]").forEach(card => {
       const openDetails = () => {
         const row = state.filas.find(item => item.id === card.dataset.editRowId);

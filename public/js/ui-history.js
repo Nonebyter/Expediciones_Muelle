@@ -12,23 +12,129 @@
   const historyRequests = new WeakMap();
   const historyBindings = new WeakMap();
   const presentationBindings = new WeakSet();
-  const selectedPresentationChipsKey = "expediciones-muelle-selected-presentation-chips-v1";
-  const selectedPresentationChips = (() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(selectedPresentationChipsKey) || "[]");
-      return new Set(Array.isArray(saved) ? saved.filter(item => typeof item === "string") : []);
-    } catch (error) {
-      console.warn("No se pudieron recuperar las selecciones del histórico:", error);
-      return new Set();
-    }
-  })();
+  const selectedPresentationChips = new Set();
+  const expandedRows = new Set();
+  const containers = new Set();
+  const panelCache = new Map();
+  const knownChipKeys = new Map();
+  let syncedDate = null;
+  let stopUiSync = null;
+  let uiStateLoaded = false;
+  let allRows = [];
 
-  function saveSelectedPresentationChips() {
-    try {
-      localStorage.setItem(selectedPresentationChipsKey, JSON.stringify([...selectedPresentationChips]));
-    } catch (error) {
-      console.warn("No se pudieron guardar las selecciones del histórico:", error);
+  function persist(field, add, remove) {
+    if (!syncedDate) return;
+    window.AppStore.updateUiState(syncedDate, field, add, remove);
+  }
+
+  function rowIdOf(key) {
+    return key.split(":")[0];
+  }
+
+  function chipsOf(root) {
+    return [...root.querySelectorAll("[data-presentation-chip-toggle]")];
+  }
+
+  function applyChipState(root) {
+    chipsOf(root).forEach(chip => {
+      const selected = selectedPresentationChips.has(chip.dataset.presentationChipToggle);
+      chip.setAttribute("aria-pressed", String(selected));
+      chip.classList.toggle("is-selected", selected);
+    });
+  }
+
+  function progressOf(rowId) {
+    const keys = knownChipKeys.get(rowId);
+    if (!keys || !keys.length) return null;
+    return { done: keys.filter(key => selectedPresentationChips.has(key)).length, total: keys.length };
+  }
+
+  function updateProgress(container) {
+    container.querySelectorAll("[data-history-toggle]").forEach(toggle => {
+      const progress = progressOf(toggle.dataset.historyToggle);
+      let badge = toggle.querySelector(".history-progress");
+      if (!progress) {
+        if (badge) badge.remove();
+        return;
+      }
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "history-progress";
+        toggle.insertBefore(badge, toggle.querySelector(".sr-only"));
+      }
+      badge.textContent = `${progress.done}/${progress.total}`;
+      badge.classList.toggle("is-complete", progress.done === progress.total);
+    });
+  }
+
+  function setPanelOpen(container, panel, open) {
+    const id = panel.dataset.historyPanel;
+    const toggle = container.querySelector(`[data-history-toggle="${CSS.escape(id)}"]`);
+    if (toggle) toggle.setAttribute("aria-expanded", String(open));
+    if (!open) {
+      panel.hidden = true;
+      historyRequests.delete(panel);
+      return;
     }
+    if (!panel.hidden) return;
+    const binding = historyBindings.get(container);
+    const row = binding?.rows.find(item => item.id === id);
+    if (!row) return;
+    panel.hidden = false;
+    renderHistory(panel, row, () => !panel.hidden);
+  }
+
+  function refreshAll() {
+    containers.forEach(container => {
+      container.querySelectorAll("[data-history-panel]").forEach(panel => {
+        if (uiStateLoaded) setPanelOpen(container, panel, expandedRows.has(panel.dataset.historyPanel));
+        applyChipState(panel);
+      });
+      updateProgress(container);
+    });
+  }
+
+  function replaceSet(target, items) {
+    target.clear();
+    items.forEach(item => target.add(item));
+  }
+
+  function pruneStale() {
+    if (!uiStateLoaded || !allRows.length) return;
+    const ids = new Set(allRows.map(row => row.id));
+    const staleChips = [...selectedPresentationChips].filter(key => !ids.has(rowIdOf(key)));
+    const staleOpen = [...expandedRows].filter(id => !ids.has(id));
+    staleChips.forEach(key => selectedPresentationChips.delete(key));
+    staleOpen.forEach(id => expandedRows.delete(id));
+    persist("chips", null, staleChips);
+    persist("abiertos", null, staleOpen);
+  }
+
+  function sync(fecha, rows) {
+    allRows = rows || [];
+    if (fecha !== syncedDate) {
+      if (stopUiSync) stopUiSync();
+      syncedDate = fecha;
+      uiStateLoaded = false;
+      selectedPresentationChips.clear();
+      expandedRows.clear();
+      stopUiSync = window.AppStore.subscribeUiState(fecha, data => {
+        replaceSet(selectedPresentationChips, data.chips);
+        replaceSet(expandedRows, data.abiertos);
+        uiStateLoaded = true;
+        pruneStale();
+        refreshAll();
+      });
+      return;
+    }
+    pruneStale();
+  }
+
+  function collapsePanel(panel) {
+    const id = panel.dataset.historyPanel;
+    const container = [...containers].find(item => item.contains(panel));
+    if (container) setPanelOpen(container, panel, false);
+    if (id && expandedRows.delete(id)) persist("abiertos", null, [id]);
   }
 
   function escapeHtml(value) {
@@ -161,9 +267,7 @@
       const selected = selectedPresentationChips.has(key);
       const className = `presentation-chip ${variant ? `presentation-chip-${variant}` : ""}${selected ? " is-selected" : ""}`;
       const label = `${item.tipo === "bulto" ? "Bulto" : "Palé"} ${escapeHtml(item.numero)}: ${escapeHtml(item.cajas)} cajas`;
-      return presentations.length > 1
-        ? `<button type="button" class="${className}" data-presentation-chip-toggle="${escapeHtml(key)}" aria-pressed="${selected}">${label}</button>`
-        : `<span class="${className}">${label}</span>`;
+      return `<button type="button" class="${className}" data-presentation-chip-toggle="${escapeHtml(key)}" aria-pressed="${selected}">${label}</button>`;
     }).join("");
   }
 
@@ -180,9 +284,16 @@
       if (!key) return;
       if (selected) selectedPresentationChips.delete(key);
       else selectedPresentationChips.add(key);
-      chip.setAttribute("aria-pressed", String(!selected));
-      chip.classList.toggle("is-selected", !selected);
-      saveSelectedPresentationChips();
+      persist("chips", selected ? null : [key], selected ? [key] : null);
+      applyChipState(panel);
+      containers.forEach(container => {
+        applyChipState(container);
+        updateProgress(container);
+      });
+      const chips = [...panel.querySelectorAll(".history-current [data-presentation-chip-toggle]")];
+      if (chips.length && chips.every(item => item.getAttribute("aria-pressed") === "true")) {
+        collapsePanel(panel);
+      }
     });
   }
 
@@ -243,16 +354,27 @@
     const request = {};
     historyRequests.set(panel, request);
     bindPresentationChips(panel);
-    panel.innerHTML = '<p class="history-message">Cargando histórico…</p>';
+    const cached = panelCache.get(row.id);
+    panel.innerHTML = cached || '<p class="history-message">Cargando histórico…</p>';
+    if (cached) applyChipState(panel);
     try {
       const history = await window.AppStore.getHistory(row);
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
       const currentPresentations = await window.AppStore.getCurrentPresentations(row, history);
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
-      panel.innerHTML = `${renderCurrentSnapshot(row, currentPresentations)}
+      const html = `${renderCurrentSnapshot(row, currentPresentations)}
         ${history.length
           ? `<ol class="history-list">${history.map((entry, index) => renderEntry(entry, index === 0, row.id, index)).join("")}</ol>`
           : '<p class="history-message">No hay apuntes anteriores para este registro.</p>'}`;
+      if (currentPresentations?.length) {
+        knownChipKeys.set(row.id, currentPresentations.map(item => `${row.id}:current:${item.tipo}-${item.numero}`));
+      } else {
+        knownChipKeys.delete(row.id);
+      }
+      panelCache.set(row.id, html);
+      if (cached !== html) panel.innerHTML = html;
+      applyChipState(panel);
+      containers.forEach(updateProgress);
     } catch (error) {
       if (!panel.isConnected || historyRequests.get(panel) !== request || !isVisible()) return;
       panel.innerHTML = '<p class="history-message history-error">No se pudo cargar el histórico. Inténtalo de nuevo.</p>';
@@ -265,13 +387,10 @@
       .find(element => element.dataset.historyPanel === row.id);
     if (!panel) return;
     const expanded = buttonElement.getAttribute("aria-expanded") === "true";
-    buttonElement.setAttribute("aria-expanded", String(!expanded));
-    panel.hidden = expanded;
-    if (expanded) {
-      historyRequests.delete(panel);
-      return;
-    }
-    return renderHistory(panel, row, () => !panel.hidden);
+    if (expanded) expandedRows.delete(row.id);
+    else expandedRows.add(row.id);
+    persist("abiertos", expanded ? null : [row.id], expanded ? [row.id] : null);
+    setPanelOpen(container, panel, !expanded);
   }
 
   function showHistory(panel, row) {
@@ -279,7 +398,16 @@
     return renderHistory(panel, row, () => true);
   }
 
+  function restore(container, rows) {
+    refreshAll();
+  }
+
   function bind(container, rows) {
+    containers.add(container);
+    rows.forEach(row => {
+      const stored = window.AppStore.getStoredPresentations(row);
+      if (stored?.length) knownChipKeys.set(row.id, stored.map(item => `${row.id}:current:${item.tipo}-${item.numero}`));
+    });
     const binding = historyBindings.get(container);
     if (binding) {
       binding.rows = rows;
@@ -301,6 +429,8 @@
   window.UiHistory = {
     button,
     bind,
+    restore,
+    sync,
     bindSwipe,
     showHistory,
     icons
