@@ -206,6 +206,19 @@ main { max-width: 1180px; margin: 18px auto 48px; padding: 0 18px; }
 .row-actions { display: flex; gap: 6px; }
 .row-actions button { min-height: 42px; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--ink); font-weight: 800; }
 .row-actions .delete-button { border-color: #70413e; color: #ff9a93; background: #302221; }
+.row-actions .filter-control-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 6px 9px; border-color: #806140; color: #f0c98e; background: #382e21;
+}
+.row-actions .filter-control-button.is-controlled {
+  border-color: #407994; color: #a7ddf4; background: #1c3441;
+}
+.filter-control-button svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.filter-control-button:not(.is-controlled) .filter-control-check { display: none; }
+.filtro-swipe-hint { display: none; }
 .row-actions .icon-button {
   display: inline-flex;
   align-items: center;
@@ -383,7 +396,8 @@ main { max-width: 1180px; margin: 18px auto 48px; padding: 0 18px; }
   .block-rows { gap: 6px; padding: 8px; }
   .transport-blocks { gap: 9px; }
   .office-swipe-hint { font-size: 10px; }
-  .row-card[data-office-row] { touch-action: pan-y; }
+  .filtro-swipe-hint { display: block; margin: 0 0 9px; color: var(--muted); font-size: 10px; }
+  .row-card[data-office-row], #filtroRows .row-card { touch-action: pan-y; }
   .email-button { display: none; }
   .row-actions .details-button { display: none; }
   .row-card.email-sent .row-client strong::after { font-size: 9px; }
@@ -609,6 +623,9 @@ button:not(:disabled):active { transform: scale(.98); }
   color: var(--ink);
 }
 .auth-card input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.password-field { display: flex; gap: 8px; }
+.password-field input { min-width: 0; flex: 1; }
+.password-toggle { min-height: 46px; padding: 8px 12px; }
 .auth-submit { width: 100%; margin-top: 6px; }
 .auth-card small { color: var(--muted); text-align: center; }
 .auth-error {

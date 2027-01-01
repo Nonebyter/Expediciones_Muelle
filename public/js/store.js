@@ -172,6 +172,7 @@
           bultos: (existing?.bultos || 0) + values[1],
           cajas: (existing?.cajas || 0) + values[2],
           ratificado: false,
+          controladoFiltro: false,
           emailEnviado: false,
           emailEnviadoEn: null,
           emailEnviadoPor: null,
@@ -223,6 +224,7 @@
       bultos: (existing?.bultos || 0) + values[1],
       cajas: (existing?.cajas || 0) + values[2],
       ratificado: false,
+      controladoFiltro: false,
       emailEnviado: false,
       emailEnviadoEn: null,
       emailEnviadoPor: null,
@@ -285,6 +287,7 @@
           presentaciones,
           historialIds: sourceHistoryIds,
           ratificado: false,
+          controladoFiltro: false,
           emailEnviado: false,
           emailEnviadoEn: null,
           emailEnviadoPor: null,
@@ -313,6 +316,7 @@
                 : null,
               historialIds: [...new Set([...historyIdsFor(target, destinationRef.id), ...sourceHistoryIds])],
               ratificado: false,
+              controladoFiltro: false,
               emailEnviado: false,
               emailEnviadoEn: null,
               emailEnviadoPor: null,
@@ -370,6 +374,7 @@
         : null;
       target.historialIds = [...new Set([...historyIdsFor(target, destinationKey), ...sourceHistoryIds])];
       target.ratificado = false;
+      target.controladoFiltro = false;
       target.emailEnviado = false;
       target.emailEnviadoEn = null;
       target.emailEnviadoPor = null;
@@ -388,6 +393,7 @@
         presentaciones,
         historialIds: sourceHistoryIds,
         ratificado: false,
+        controladoFiltro: false,
         emailEnviado: false,
         emailEnviadoEn: null,
         emailEnviadoPor: null,
@@ -442,6 +448,7 @@
             cajas: (target.cajas || 0) + (source.cajas || 0),
             historialIds: [...new Set([...historyIdsFor(target, destinationRef.id), ...sourceHistoryIds])],
             ratificado: false,
+            controladoFiltro: false,
             emailEnviado: false,
             emailEnviadoEn: null,
             emailEnviadoPor: null,
@@ -457,6 +464,7 @@
             historialIds: sourceHistoryIds,
             transporte: destinationName,
             ratificado: false,
+            controladoFiltro: false,
             emailEnviado: false,
             emailEnviadoEn: null,
             emailEnviadoPor: null,
@@ -483,6 +491,7 @@
       target.cajas += source.cajas;
       target.historialIds = [...new Set([...historyIdsFor(target, destinationKey), ...sourceHistoryIds])];
       target.ratificado = false;
+      target.controladoFiltro = false;
       target.emailEnviado = false;
       target.emailEnviadoEn = null;
       target.emailEnviadoPor = null;
@@ -496,6 +505,7 @@
         historialIds: sourceHistoryIds,
         transporte: destinationName,
         ratificado: false,
+        controladoFiltro: false,
         emailEnviado: false,
         emailEnviadoEn: null,
         emailEnviadoPor: null,
@@ -531,6 +541,28 @@
     } else {
       throw new Error("Este registro ya no existe.");
     }
+  }
+
+  async function setControladoFiltro(row, controlado) {
+    if (db) {
+      const ref = db.collection("cargas").doc(row.id);
+      await db.runTransaction(async transaction => {
+        const snap = await transaction.get(ref);
+        if (!snap.exists) throw new Error("Este registro ya no existe.");
+        if (Boolean(snap.data().controladoFiltro) === Boolean(controlado)) return;
+        transaction.update(ref, {
+          controladoFiltro: Boolean(controlado),
+          actualizadoEn: window.firebase.firestore.FieldValue.serverTimestamp()
+        });
+      });
+      return;
+    }
+    const data = readLocal();
+    if (!data.filas[row.id]) throw new Error("Este registro ya no existe.");
+    data.filas[row.id].controladoFiltro = Boolean(controlado);
+    data.filas[row.id].actualizadoEn = new Date().toISOString();
+    writeLocal(data);
+    notify();
   }
 
   async function setEmailEnviado(row, enviado) {
@@ -727,6 +759,7 @@
     updateRecord,
     moveRecord,
     setRatificacion,
+    setControladoFiltro,
     setEmailEnviado,
     deleteRecord,
     createVolatile,

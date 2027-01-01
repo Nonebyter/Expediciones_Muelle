@@ -5,7 +5,6 @@
   let printing = false;
   const ratificationQueue = new Map();
   const emailQueue = new Map();
-  const swipeThreshold = 48;
 
   function escapeHtml(value) {
     const element = document.createElement("span");
@@ -142,116 +141,6 @@
     flushBooleanQueue(row.id, field, queue, save, messages);
   }
 
-  function addSwipeToSend(card, row) {
-    let gesture = null;
-    let returnTimer = null;
-    let transitionHandler = null;
-
-    function updateSwipePosition(deltaX) {
-      const offset = Math.max(-120, Math.min(120, deltaX));
-      const isSent = Boolean(window.App.getState().filas.find(item => item.id === row.id)?.emailEnviado);
-      card.style.transform = `translateX(${offset}px)`;
-      card.classList.toggle("swipe-mark-preview", offset < 0 && !isSent);
-      card.classList.toggle("swipe-clear-preview", offset > 0 && isSent);
-    }
-
-    function finishGesture(commit) {
-      if (!gesture || !gesture.horizontal) {
-        gesture = null;
-        return;
-      }
-
-      const completedGesture = gesture;
-      gesture = null;
-      const deltaX = completedGesture.lastX - completedGesture.startX;
-      const current = window.App.getState().filas.find(item => item.id === row.id);
-      const desired = commit && Math.abs(deltaX) >= swipeThreshold && current
-        ? deltaX < 0
-        : null;
-      const shouldUpdate = desired !== null && current.emailEnviado !== desired;
-
-      card.classList.remove("is-swiping", "swipe-mark-preview", "swipe-clear-preview");
-      card.classList.add("swipe-returning");
-      card.style.transform = "translateX(0px)";
-
-      let completed = false;
-      const completeReturn = () => {
-        if (completed) return;
-        completed = true;
-        window.clearTimeout(returnTimer);
-        card.removeEventListener("transitionend", transitionHandler);
-        card.classList.remove("swipe-returning");
-        card.style.transform = "";
-        if (!shouldUpdate) return;
-
-        const latest = window.App.getState().filas.find(item => item.id === row.id);
-        if (!latest || latest.emailEnviado === desired) return;
-        queueBooleanChange(
-          latest,
-          "emailEnviado",
-          emailQueue,
-          window.AppStore.setEmailEnviado,
-          { enabled: "Correo marcado como enviado", disabled: "Marcado como pendiente", error: "No se pudo actualizar el envío" }
-        );
-      };
-
-      transitionHandler = event => {
-        if (event.target === card && event.propertyName === "transform") completeReturn();
-      };
-      card.addEventListener("transitionend", transitionHandler);
-      returnTimer = window.setTimeout(completeReturn, 240);
-    }
-
-    card.addEventListener("pointerdown", event => {
-      if (
-        event.pointerType !== "touch" ||
-        card.classList.contains("swipe-returning") ||
-        event.target.closest("button")
-      ) return;
-      gesture = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        lastX: event.clientX,
-        horizontal: false
-      };
-      if (card.setPointerCapture) card.setPointerCapture(event.pointerId);
-    });
-    card.addEventListener("pointermove", event => {
-      if (!gesture || event.pointerId !== gesture.pointerId) return;
-      const deltaX = event.clientX - gesture.startX;
-      const deltaY = event.clientY - gesture.startY;
-      if (!gesture.horizontal) {
-        if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
-        if (Math.abs(deltaX) <= Math.abs(deltaY)) {
-          gesture = null;
-          return;
-        }
-        gesture.horizontal = true;
-        card.classList.add("is-swiping");
-      }
-      gesture.lastX = event.clientX;
-      updateSwipePosition(deltaX);
-    });
-    card.addEventListener("pointerup", event => {
-      if (!gesture || event.pointerId !== gesture.pointerId) return;
-      const deltaX = event.clientX - gesture.startX;
-      const deltaY = event.clientY - gesture.startY;
-      if (!gesture.horizontal && Math.abs(deltaX) >= 8 && Math.abs(deltaX) > Math.abs(deltaY)) {
-        gesture.horizontal = true;
-        card.classList.add("is-swiping");
-      }
-      if (gesture.horizontal) {
-        gesture.lastX = event.clientX;
-        updateSwipePosition(deltaX);
-      }
-      finishGesture(true);
-    });
-    card.addEventListener("pointercancel", event => {
-      if (gesture && event.pointerId === gesture.pointerId) finishGesture(false);
-    });
-  }
-
   function render() {
     const state = window.App.getState();
     const transports = allTransports(state);
@@ -335,7 +224,23 @@
           openDetails();
         }
       });
-      addSwipeToSend(card, rows.find(item => item.id === card.dataset.officeRow));
+      window.UiHistory.bindSwipe(card,
+        () => {
+          const current = window.App.getState().filas.find(item => item.id === card.dataset.officeRow);
+          return current ? Boolean(current.emailEnviado) : null;
+        },
+        () => {
+          const current = window.App.getState().filas.find(item => item.id === card.dataset.officeRow);
+          if (!current) return;
+          queueBooleanChange(
+            current,
+            "emailEnviado",
+            emailQueue,
+            window.AppStore.setEmailEnviado,
+            { enabled: "Correo marcado como enviado", disabled: "Marcado como pendiente", error: "No se pudo actualizar el envío" }
+          );
+        }
+      );
     });
 
     container.querySelectorAll("[data-ratify-id]").forEach(button => {

@@ -8,8 +8,10 @@
   ];
   const values = { pales: 0, bultos: 0, cajas: 0 };
   const boxAllocations = new Map();
+  const controlQueue = new Map();
   let allocationMode = false;
   let activeTransport = null;
+  let pendingTransport = null;
 
   function escapeHtml(value) {
     const element = document.createElement("span");
@@ -28,6 +30,10 @@
       key: item.nombreKey,
       esVolatil: true
     }));
+    if (pendingTransport && pendingTransport.fecha === state.fecha &&
+        !volatile.some(item => window.AppStore.normalize(item.key) === pendingTransport.key)) {
+      volatile.push(pendingTransport);
+    }
     const unique = new Map();
     [...habitual, ...volatile].forEach(item => {
       const key = window.AppStore.normalize(item.key || item.nombre);
@@ -38,6 +44,10 @@
 
   function renderTransportSelector() {
     const state = window.App.getState();
+    if (pendingTransport && (pendingTransport.fecha !== state.fecha ||
+        state.volatiles.some(item => window.AppStore.normalize(item.nombreKey) === pendingTransport.key))) {
+      pendingTransport = null;
+    }
     const transports = allTransports(state);
     if (!activeTransport || !transports.some(item => item.key === activeTransport.key)) {
       activeTransport = transports[0];
@@ -47,6 +57,16 @@
       `<option value="${escapeHtml(item.key)}">${escapeHtml(item.nombre)}</option>`
     ).join("");
     selector.value = activeTransport.key;
+  }
+
+  function selectCreatedTransport(transport, fecha) {
+    const state = window.App.getState();
+    if (state.fecha !== fecha) return;
+    pendingTransport = { ...transport, esVolatil: true, fecha };
+    activeTransport = allTransports(state).find(item => item.key === transport.key);
+    renderTransportSelector();
+    renderCapture();
+    renderRows();
   }
 
   function renderQuantityControls() {
@@ -183,6 +203,60 @@
       !activeTransport || !cliente || !hasQuantity;
   }
 
+  function controlValue(row) {
+    return controlQueue.get(row.id)?.desired ?? Boolean(row.controladoFiltro);
+  }
+
+  function updateControlButton(rowId, controlled) {
+    const button = [...document.querySelectorAll("[data-filter-control-id]")]
+      .find(element => element.dataset.filterControlId === rowId);
+    if (!button) return;
+    button.classList.toggle("is-controlled", controlled);
+    button.setAttribute("aria-pressed", String(controlled));
+    button.setAttribute("aria-label", controlled ? "Retirar control de Filtro" : "Marcar control de Filtro");
+    button.title = button.getAttribute("aria-label");
+  }
+
+  async function flushControlQueue(rowId) {
+    const operation = controlQueue.get(rowId);
+    if (!operation || operation.running) return;
+    operation.running = true;
+    try {
+      while (operation.confirmed !== operation.desired) {
+        const desired = operation.desired;
+        const row = window.App.getState().filas.find(item => item.id === rowId);
+        if (!row) throw new Error("Este registro ya no existe.");
+        await window.AppStore.setControladoFiltro(row, desired);
+        operation.confirmed = desired;
+      }
+      const current = window.App.getState().filas.find(item => item.id === rowId);
+      if (current) current.controladoFiltro = operation.confirmed;
+      controlQueue.delete(rowId);
+      renderRows();
+      window.App.showToast(operation.confirmed ? "Carga controlada en Filtro" : "Control de Filtro retirado");
+    } catch (error) {
+      const current = window.App.getState().filas.find(item => item.id === rowId);
+      if (current) current.controladoFiltro = operation.confirmed;
+      controlQueue.delete(rowId);
+      renderRows();
+      window.App.showToast(error.message || "No se pudo actualizar el control de Filtro");
+    }
+  }
+
+  function setControl(rowId, desired) {
+    const row = window.App.getState().filas.find(item => item.id === rowId);
+    if (!row || controlValue(row) === desired) return;
+    let operation = controlQueue.get(rowId);
+    if (!operation) {
+      operation = { confirmed: Boolean(row.controladoFiltro), desired, running: false };
+      controlQueue.set(rowId, operation);
+    } else {
+      operation.desired = desired;
+    }
+    updateControlButton(rowId, desired);
+    flushControlQueue(rowId);
+  }
+
   function renderRows() {
     const state = window.App.getState();
     const rows = state.filas
@@ -193,12 +267,15 @@
       <article class="row-card ${row.ratificado ? "ratificado" : "pending"}" data-edit-row-id="${escapeHtml(row.id)}" tabindex="0" title="Doble clic para editar">
         <div class="row-client">
           <strong>${escapeHtml(window.AppStore.titleCase(row.cliente))}</strong>
-          <small>${row.origenMovimiento ? `Movido desde ${escapeHtml(window.AppStore.titleCase(row.origenMovimiento))}` : (row.ratificado ? "Ratificado" : "Pendiente")}</small>
+          <small>Oficina: ${row.ratificado ? "ratificada" : "pendiente"}${row.origenMovimiento ? ` · Movido desde ${escapeHtml(window.AppStore.titleCase(row.origenMovimiento))}` : ""}</small>
         </div>
         <div class="metric"><span>Palés</span><strong>${row.pales || 0}</strong></div>
         <div class="metric"><span>Bultos</span><strong>${row.bultos || 0}</strong></div>
         <div class="metric"><span>Cajas</span><strong>${row.cajas || 0}</strong></div>
         <div class="row-actions">
+          <button type="button" class="filter-control-button ${controlValue(row) ? "is-controlled" : ""}" data-filter-control-id="${escapeHtml(row.id)}" aria-pressed="${controlValue(row)}" aria-label="${controlValue(row) ? "Retirar control de Filtro" : "Marcar control de Filtro"}" title="${controlValue(row) ? "Retirar control de Filtro" : "Marcar control de Filtro"}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path class="filter-control-check" d="m8 12 3 3 5-6"/></svg>
+          </button>
           ${window.UiHistory.button("history", "Ver histórico", `data-history-toggle="${escapeHtml(row.id)}"`, "history-toggle")}
           ${window.UiHistory.button("move", "Mover carga", `data-move-id="${escapeHtml(row.id)}"`, "move-button")}
           ${window.UiHistory.button("delete", "Eliminar carga", `data-delete-id="${escapeHtml(row.id)}"`, "delete-button")}
@@ -213,6 +290,13 @@
       });
     });
     document.querySelector("#filtroRows").querySelectorAll("[data-edit-row-id]").forEach(card => {
+      window.UiHistory.bindSwipe(card,
+        () => {
+          const row = window.App.getState().filas.find(item => item.id === card.dataset.editRowId);
+          return row ? controlValue(row) : null;
+        },
+        desired => setControl(card.dataset.editRowId, desired)
+      );
       const edit = () => {
         const row = rows.find(item => item.id === card.dataset.editRowId);
         window.App.openEditDialog(row);
@@ -220,6 +304,10 @@
       card.addEventListener("dblclick", event => {
         if (event.target.closest("button")) return;
         edit();
+      });
+      card.querySelector("[data-filter-control-id]").addEventListener("click", () => {
+        const row = window.App.getState().filas.find(item => item.id === card.dataset.editRowId);
+        if (row) setControl(row.id, !controlValue(row));
       });
       card.addEventListener("keydown", event => {
         if (event.target === card && (event.key === "Enter" || event.key === " ")) {
@@ -299,5 +387,5 @@
     document.querySelector("#captureForm").addEventListener("submit", save);
   }
 
-  window.UiFiltro = { init, renderTransportSelector, renderCapture, renderRows, renderSuggestions };
+  window.UiFiltro = { init, renderTransportSelector, selectCreatedTransport, renderCapture, renderRows, renderSuggestions };
 })();

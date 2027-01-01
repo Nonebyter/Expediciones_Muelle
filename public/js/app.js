@@ -361,8 +361,10 @@
   async function createVolatile() {
     const nombre = window.prompt("Nombre del transporte extraordinario:");
     if (!nombre) return;
+    const fecha = state.fecha;
     try {
-      await window.AppStore.createVolatile(state.fecha, nombre);
+      const transport = await window.AppStore.createVolatile(fecha, nombre);
+      window.UiFiltro.selectCreatedTransport(transport, fecha);
       showToast("Orden de carga creada");
     } catch (error) {
       showToast(error.message || "No se pudo crear");
@@ -569,6 +571,17 @@
     const auth = window.AppConfig.auth;
     const loginForm = document.querySelector("#loginForm");
     const loginButton = document.querySelector("#loginButton");
+    const loginPassword = document.querySelector("#loginPassword");
+    const togglePasswordButton = document.querySelector("#togglePasswordButton");
+    const setPasswordVisible = visible => {
+      loginPassword.type = visible ? "text" : "password";
+      togglePasswordButton.textContent = visible ? "Ocultar" : "Mostrar";
+      togglePasswordButton.setAttribute("aria-label", visible ? "Ocultar contraseña" : "Mostrar contraseña");
+      togglePasswordButton.setAttribute("aria-pressed", String(visible));
+    };
+    togglePasswordButton.addEventListener("click", () => {
+      setPasswordVisible(loginPassword.type === "password");
+    });
 
     if (!auth) {
       setAuthError("No se pudo conectar con Firebase. Recarga la página o revisa la configuración.");
@@ -584,9 +597,10 @@
       try {
         await auth.signInWithEmailAndPassword(
           document.querySelector("#loginEmail").value.trim(),
-          document.querySelector("#loginPassword").value
+          loginPassword.value
         );
-        document.querySelector("#loginPassword").value = "";
+        loginPassword.value = "";
+        setPasswordVisible(false);
       } catch (error) {
         console.error("Error de inicio de sesión:", error);
         setAuthError(authErrorMessage(error));

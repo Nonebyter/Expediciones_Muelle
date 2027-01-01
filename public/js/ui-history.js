@@ -44,6 +44,95 @@
     return `<button type="button" class="icon-button ${className || ""}" aria-label="${label}" title="${label}" ${attributes || ""}>${icons[icon]}${dropdown}<span class="sr-only">${label}</span></button>`;
   }
 
+  function bindSwipe(card, getSelected, setSelected) {
+    let gesture = null;
+    let returnTimer = null;
+    let transitionHandler = null;
+
+    function updatePosition(deltaX) {
+      const offset = Math.max(-120, Math.min(120, deltaX));
+      const selected = getSelected();
+      card.style.transform = `translateX(${offset}px)`;
+      card.classList.toggle("swipe-mark-preview", offset < 0 && !selected);
+      card.classList.toggle("swipe-clear-preview", offset > 0 && selected);
+    }
+
+    function finishGesture(commit) {
+      if (!gesture || !gesture.horizontal) {
+        gesture = null;
+        return;
+      }
+      const deltaX = gesture.lastX - gesture.startX;
+      gesture = null;
+      const desired = commit && Math.abs(deltaX) >= 48 ? deltaX < 0 : null;
+      card.classList.remove("is-swiping", "swipe-mark-preview", "swipe-clear-preview");
+      card.classList.add("swipe-returning");
+      card.style.transform = "translateX(0px)";
+
+      let completed = false;
+      const completeReturn = () => {
+        if (completed) return;
+        completed = true;
+        window.clearTimeout(returnTimer);
+        card.removeEventListener("transitionend", transitionHandler);
+        card.classList.remove("swipe-returning");
+        card.style.transform = "";
+        if (desired !== null && getSelected() !== desired) setSelected(desired);
+      };
+      transitionHandler = event => {
+        if (event.target === card && event.propertyName === "transform") completeReturn();
+      };
+      card.addEventListener("transitionend", transitionHandler);
+      returnTimer = window.setTimeout(completeReturn, 240);
+    }
+
+    card.addEventListener("pointerdown", event => {
+      if (event.pointerType !== "touch" || card.classList.contains("swipe-returning") ||
+          event.target.closest("button")) return;
+      gesture = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        horizontal: false
+      };
+      if (card.setPointerCapture) card.setPointerCapture(event.pointerId);
+    });
+    card.addEventListener("pointermove", event => {
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      const deltaX = event.clientX - gesture.startX;
+      const deltaY = event.clientY - gesture.startY;
+      if (!gesture.horizontal) {
+        if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
+        if (Math.abs(deltaX) <= Math.abs(deltaY)) {
+          gesture = null;
+          return;
+        }
+        gesture.horizontal = true;
+        card.classList.add("is-swiping");
+      }
+      gesture.lastX = event.clientX;
+      updatePosition(deltaX);
+    });
+    card.addEventListener("pointerup", event => {
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      const deltaX = event.clientX - gesture.startX;
+      const deltaY = event.clientY - gesture.startY;
+      if (!gesture.horizontal && Math.abs(deltaX) >= 8 && Math.abs(deltaX) > Math.abs(deltaY)) {
+        gesture.horizontal = true;
+        card.classList.add("is-swiping");
+      }
+      if (gesture.horizontal) {
+        gesture.lastX = event.clientX;
+        updatePosition(deltaX);
+      }
+      finishGesture(true);
+    });
+    card.addEventListener("pointercancel", event => {
+      if (gesture && event.pointerId === gesture.pointerId) finishGesture(false);
+    });
+  }
+
   function formatDate(value) {
     let date;
     if (value && typeof value.toDate === "function") date = value.toDate();
@@ -212,6 +301,7 @@
   window.UiHistory = {
     button,
     bind,
+    bindSwipe,
     showHistory,
     icons
   };

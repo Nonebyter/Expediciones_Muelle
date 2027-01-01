@@ -15,6 +15,10 @@ La selección de los chips de palés y bultos del histórico se conserva en el n
 
 En Expediciones, cada fila permite marcar si el correo ya se envió; en móvil, el botón se sustituye por un gesto de arrastre que marca el envío y devuelve la fila a su sitio al soltarla. Las filas enviadas quedan sombreadas y el estado se sincroniza entre dispositivos. La ratificación responde de inmediato y conserva el último cambio realizado aunque se pulse varias veces seguidas. Los nombres de clientes y transportes se guardan con Iniciales Mayúsculas.
 
+En Filtro, cada carga tiene un control independiente de la ratificación de Oficina. El icono aparece vacío si está pendiente y con una marca si está controlada en Filtro, mientras que el color de la fila y el texto de Oficina siguen mostrando la ratificación de Oficina. En móvil se puede deslizar la fila a la izquierda para controlar en Filtro y a la derecha para deshacerlo. Ambos estados se sincronizan entre dispositivos y vuelven a pendiente cuando se añade, edita o mueve mercancía; marcar uno no modifica el otro.
+
+Al crear una orden de carga, se selecciona automáticamente en Filtro para la jornada activa.
+
 Antes de usar la app:
 
 1. En Firebase Console, abre **Authentication → Sign-in method** y habilita **Email/Password**.

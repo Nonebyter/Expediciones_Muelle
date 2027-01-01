@@ -19,7 +19,10 @@
       <label for="loginEmail">Correo electrónico</label>
       <input id="loginEmail" type="email" autocomplete="username" required>
       <label for="loginPassword">Contraseña</label>
-      <input id="loginPassword" type="password" autocomplete="current-password" required>
+      <div class="password-field">
+        <input id="loginPassword" type="password" autocomplete="current-password" required>
+        <button id="togglePasswordButton" class="secondary-button password-toggle" type="button" aria-controls="loginPassword" aria-pressed="false" aria-label="Mostrar contraseña">Mostrar</button>
+      </div>
       <p id="authError" class="auth-error" role="alert" hidden></p>
       <button id="loginButton" class="primary-button auth-submit" type="submit">Iniciar sesión</button>
       <small>La sesión se cierra automáticamente después de 6 horas.</small>
@@ -91,6 +94,7 @@
             <h2 id="filtroSummaryTitle">Carga seleccionada</h2>
           </div>
         </div>
+        <p class="filtro-swipe-hint">En móvil, desliza una fila a la izquierda para controlarla en Filtro; a la derecha para revertirlo.</p>
         <div id="filtroRows" class="rows-list"></div>
       </section>
     </section>
