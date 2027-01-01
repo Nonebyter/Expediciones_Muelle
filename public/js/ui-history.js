@@ -13,6 +13,7 @@
   const historyBindings = new WeakMap();
   const presentationBindings = new WeakSet();
   const selectedPresentationChips = new Set();
+  const selectedPresentationChipsKey = "expediciones-muelle-selected-presentation-chips-v1";
   const expandedRows = new Set();
   const containers = new Set();
   const panelCache = new Map();
@@ -25,6 +26,35 @@
   function persist(field, add, remove) {
     if (!syncedDate) return;
     window.AppStore.updateUiState(syncedDate, field, add, remove);
+  }
+
+  function loadSelectedChips(fecha) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(selectedPresentationChipsKey) || "{}");
+      const keys = Array.isArray(saved) ? saved : saved[fecha];
+      replaceSet(selectedPresentationChips, Array.isArray(keys)
+        ? keys.filter(item => typeof item === "string")
+        : []);
+    } catch (error) {
+      console.warn("No se pudieron recuperar las selecciones del histórico:", error);
+      selectedPresentationChips.clear();
+    }
+  }
+
+  function saveSelectedChips() {
+    if (!syncedDate) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(selectedPresentationChipsKey) || "{}");
+      const byDate = Array.isArray(saved) ? { [syncedDate]: saved } : saved;
+      if (selectedPresentationChips.size) {
+        byDate[syncedDate] = [...selectedPresentationChips];
+      } else {
+        delete byDate[syncedDate];
+      }
+      localStorage.setItem(selectedPresentationChipsKey, JSON.stringify(byDate));
+    } catch (error) {
+      console.warn("No se pudieron guardar las selecciones del histórico:", error);
+    }
   }
 
   function rowIdOf(key) {
@@ -106,7 +136,7 @@
     const staleOpen = [...expandedRows].filter(id => !ids.has(id));
     staleChips.forEach(key => selectedPresentationChips.delete(key));
     staleOpen.forEach(id => expandedRows.delete(id));
-    persist("chips", null, staleChips);
+    if (staleChips.length) saveSelectedChips();
     persist("abiertos", null, staleOpen);
   }
 
@@ -116,10 +146,9 @@
       if (stopUiSync) stopUiSync();
       syncedDate = fecha;
       uiStateLoaded = false;
-      selectedPresentationChips.clear();
+      loadSelectedChips(fecha);
       expandedRows.clear();
       stopUiSync = window.AppStore.subscribeUiState(fecha, data => {
-        replaceSet(selectedPresentationChips, data.chips);
         replaceSet(expandedRows, data.abiertos);
         uiStateLoaded = true;
         pruneStale();
@@ -284,7 +313,7 @@
       if (!key) return;
       if (selected) selectedPresentationChips.delete(key);
       else selectedPresentationChips.add(key);
-      persist("chips", selected ? null : [key], selected ? [key] : null);
+      saveSelectedChips();
       applyChipState(panel);
       containers.forEach(container => {
         applyChipState(container);
